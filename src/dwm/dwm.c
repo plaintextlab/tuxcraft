@@ -1509,11 +1509,17 @@ grabkeys(void)
 			for (i = 0; i < nkt; i++)
 				/* skip modifier codes, we do that ourselves */
 				if (kt[i].keysym == syms[(k - start) * skip])
-					for (j = 0; j < LENGTH(modifiers); j++)
+					for (j = 0; j < LENGTH(modifiers); j++) {
+						/* tuxcraft: numpad bindings only apply with NumLock off;
+						 * with it on, the keys go to the window as digits */
+						if (IsKeypadKey(kt[i].keysym) && numlockmask
+						&& (modifiers[j] & numlockmask))
+							continue;
 						XGrabKey(dpy, k,
 							 kt[i].mod | modifiers[j],
 							 root, True,
 							 GrabModeAsync, GrabModeAsync);
+					}
 		XFree(syms);
 	}
 }
@@ -1563,6 +1569,8 @@ keypress(XEvent *e) /* receives a keyboard press XEvent from X11 */
 	keysym = XKeycodeToKeysym(dpy, (KeyCode)ev->keycode, 0); /* translates raw keycode into symbolic keysym */
 	const Key *kt = keymode ? resizekeys : keys; /* tuxcraft: resize mode has its own keys */
 	unsigned int nkt = keymode ? LENGTH(resizekeys) : LENGTH(keys);
+	if (IsKeypadKey(keysym) && (ev->state & numlockmask))
+		return; /* tuxcraft: NumLock on, the numpad is a numpad */
 	for (i = 0; i < nkt; i++) /* loop thru all binds in keys[] (config.h) */
 		if (keysym == kt[i].keysym
 		&& CLEANMASK(kt[i].mod) == CLEANMASK(ev->state)
