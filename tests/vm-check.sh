@@ -109,6 +109,9 @@ else apps=(i3 polybar rofi picom feh i3lock xss-lock maim xclip startx xsettings
 apps+=(kitty tux-term tux-warm dunst nm-applet udiskie imv mpv playerctl gammastep pactl wpctl)
 for a in "${apps[@]}"; do command -v "$a" >/dev/null || bad "missing: $a"; done
 ok "session programs checked"
+# Android phones (MTP): the GVFS backend, its volume monitor, and the watcher that mounts them.
+check "phone (MTP) backend installed" bash -c 'for d in /usr/libexec /usr/lib/gvfs; do [ -x $d/gvfsd-mtp ] && [ -x $d/gvfs-mtp-volume-monitor ] && exit 0; done; exit 1'
+check "tux-phone started from tux-autostart" grep -q 'tux-phone watch' /usr/local/bin/tux-autostart
 # (for, not "grep | while": an exit inside the piped loop only leaves its subshell)
 check "polkit agent found" bash -c 'for p in $(grep -o "/usr/[^ ]*polkit[^ ]*agent-1" /usr/local/bin/tux-polkit); do [ -x "$p" ] && exit 0; done; exit 1'
 if [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then

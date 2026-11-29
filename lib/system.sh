@@ -81,7 +81,8 @@ sys_user() {
   step "Creating user $TUX_USER"
   local groups='wheel' g
   getent group wheel >/dev/null || groupadd -r wheel
-  for g in audio video input storage lp lpadmin network sudo docker; do
+  # plugdev: phones (libmtp's udev rules on Void give MTP devices that group; uaccess covers the seat)
+  for g in audio video input storage plugdev lp lpadmin network sudo docker; do
     getent group "$g" >/dev/null && groups+=",$g"
   done
   if id "$TUX_USER" &>/dev/null; then

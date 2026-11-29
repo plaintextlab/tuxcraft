@@ -72,6 +72,8 @@ command -v lpadmin >/dev/null && { sleep 15; tux-printer --auto; } &
 # No nm-applet tray icon: the bar's net module (tux-net) handles Wi-Fi. Its XDG autostart entry
 # is hidden below, so dex does not start it either.
 command -v udiskie >/dev/null && once udiskie --smart-tray --notify
+# Android phones (MTP) are not drives, so udiskie skips them: tux-phone mounts them. One per session.
+command -v tux-phone >/dev/null && { tux-phone watch & }
 tux-theme-gsettings 2>/dev/null || true
 # Firefox profiles made since the last theme change (e.g. the first start) get the theme too.
 command -v tux-firefox >/dev/null && { tux-firefox apply & }

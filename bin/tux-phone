@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# tux-phone watch|mount — Android phones (MTP) mount by themselves when plugged in.
+#
+#   tux-phone watch   keep watching (tux-autostart runs this; one per session)
+#   tux-phone mount   mount every phone that is plugged in now
+#
+# udiskie only mounts drives (block devices); a phone in "File transfer" mode is an MTP device,
+# which GVFS's MTP backend (gvfs-mtp / gvfs-backends) reaches. Mounted phones show in Thunar's
+# side pane and under /run/user/$UID/gvfs/mtp:host=…
+# The phone must be unlocked and set to File transfer (USB preferences) for the mount to work.
+set -u
+NAME=tux-phone
+
+note() { command -v notify-send >/dev/null && notify-send -a Phone -i phone "$@"; }
+
+phones() { gio mount -li 2>/dev/null | grep -o 'activation_root=mtp://[^ ]*' | cut -d= -f2- | sort -u; }
+
+mount_all() {
+  local root tries ok err=
+  for root in $(phones); do
+    gio info "$root" >/dev/null 2>&1 && continue           # already mounted
+    ok=0
+    # Right after plugging in, a locked phone (or one still in "Charging only") refuses; keep
+    # trying for half a minute while it gets unlocked or switched to File transfer.
+    for tries in $(seq 10); do
+      if err=$(gio mount "$root" 2>&1); then ok=1; break; fi
+      echo "$NAME: try $tries: ${err:-no error text}"
+      # gvfsd reads its backends when it starts: one running since before gvfs-mtp was installed
+      # answers "not mountable". Start a fresh one (D-Bus activation brings it back).
+      if [[ $err == *"not mountable"* ]] && pkill -u "$UID" -x gvfsd; then
+        sleep 1
+        gdbus call --session --dest org.gtk.vfs.Daemon --object-path /org/gtk/vfs/Daemon \
+          --method org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1
+        sleep 1
+      fi
+      [[ $tries == 2 ]] && note "Phone" "Unlock the phone and choose File transfer to open its storage"
+      sleep 3
+      phones | grep -qxF "$root" || break                     # unplugged meanwhile
+    done
+    if [[ $ok == 1 ]]; then
+      echo "$NAME: mounted $root"
+      note "Phone connected" "Its storage is in Thunar's side pane"
+    else
+      echo "$NAME: could not mount $root: $err"
+      note "Phone not opened" "$err"
+    fi
+  done
+}
+
+case ${1:-watch} in
+  mount) mount_all ;;
+  watch)
+    command -v gio >/dev/null || { echo "$NAME: gio not found"; exit 1; }
+    exec 9>"${XDG_RUNTIME_DIR:-/tmp}/tux-phone.lock"
+    flock -n 9 || exit 0                                     # one per session
+    if [[ ! -x /usr/libexec/gvfs-mtp-volume-monitor && ! -x /usr/lib/gvfs/gvfs-mtp-volume-monitor ]]; then
+      echo "$NAME: GVFS MTP backend missing (gvfs-mtp / gvfs-backends); phones won't show up"
+    fi
+    mount_all
+    # One line per volume event; any "added" may be a phone.
+    gio mount -o 2>/dev/null | while read -r line; do
+      [[ $line == "Volume added:"* ]] && mount_all
+    done
+    ;;
+  *) echo "usage: $NAME watch|mount" >&2; exit 2 ;;
+esac

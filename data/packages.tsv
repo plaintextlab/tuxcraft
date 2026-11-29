@@ -31,7 +31,8 @@ core	xdg-utils xdg-user-dirs	xdg-utils xdg-user-dirs	xdg-utils xdg-user-dirs
 core	xdg-desktop-portal xdg-desktop-portal-gtk	xdg-desktop-portal xdg-desktop-portal-gtk	xdg-desktop-portal xdg-desktop-portal-gtk
 core	polkit mate-polkit	polkitd mate-polkit	polkit mate-polkit
 core	gnome-keyring libsecret seahorse	gnome-keyring libsecret-1-0 seahorse	gnome-keyring libsecret seahorse
-core	udisks2 udiskie gvfs	udisks2 udiskie gvfs	udisks2 udiskie gvfs
+# gvfs-mtp: Android phones (File transfer mode); tux-phone mounts them when plugged in
+core	udisks2 udiskie gvfs gvfs-mtp	udisks2 udiskie gvfs gvfs-backends	udisks2 udiskie gvfs gvfs-mtp
 core	ntfs-3g exfatprogs dosfstools	ntfs-3g exfatprogs dosfstools	ntfs-3g exfatprogs dosfstools
 core	imv	imv	imv
 core	mpv	mpv	mpv
