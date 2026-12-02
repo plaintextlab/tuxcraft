@@ -4501,8 +4501,8 @@ zoom(const Arg *arg)
 
 
 /* ------------------------------------------------------------------------------------------
- * tuxcraft additions. tuxcraft's keybindings are written for i3 (~/.config/tuxcraft/wm/common.conf);
- * these give dwm the same behaviour where dwm has none of its own.
+ * tuxcraft additions: the behaviour tuxcraft's keys expect (the same keys as the Hyprland session)
+ * where dwm has none of its own.
  * ---------------------------------------------------------------------------------------- */
 
 /* strstr, ignoring case: rules match like i3's (?i) regexes */

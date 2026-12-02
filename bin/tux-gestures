@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# tux-gestures [start|stop|restart|status] — 4-finger touchpad swipes (i3 / dwm, X11).
+# tux-gestures [start|stop|restart|status] — 4-finger touchpad swipes (dwm, X11; Hyprland swipes by itself).
 #   left / right: next / previous workspace (Super+Tab / Super+Shift+Tab)
 #   up:           workspace overview (Super+Space)
 #   Reads the touchpad with `libinput debug-events` (needs the input group) and presses the
-#   workspace keys with xdotool, so i3 and dwm do what those keys do. dwm built with libinput
+#   workspace keys with xdotool, so dwm does what those keys do. dwm built with libinput
 #   does left and right itself, following the fingers live (_TUX_DWM_SWIPE on the root window
 #   says so), and then this only does up. 2- and 3-finger
 #   gestures, tap and scrolling are left to libinput and X. tux-autostart starts it when a

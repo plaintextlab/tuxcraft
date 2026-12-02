@@ -4,13 +4,13 @@
 desktop_packages() {
   step "Desktop packages ($TUX_SESSION)"
   local groups="core tui"
-  # i3 | sway | xfce | i3+xfce | i3+dwm. Xfce's and dwm's own packages come from tux-xfce /
-  # tux-dwm (desktop_stage).
-  case $TUX_SESSION in
-    sway) groups+=' wayland' ;;
-    xfce) groups+=' x11' ;;
-    *)    groups+=' x11 i3' ;;
-  esac
+  # dwm+hyprland | dwm | hyprland. dwm's own build packages come from tux-dwm (desktop_stage);
+  # Hyprland's from its repository (hyprland_repo).
+  [[ $TUX_SESSION == *dwm* ]] && groups+=' x11'
+  if [[ $TUX_SESSION == *hyprland* ]]; then
+    hyprland_repo
+    hyprland_packages
+  fi
   local b
   for b in firewall music firefox chromium dev flatpak printing gaming office; do
     has_word "$TUX_BUNDLES" "$b" && groups+=" $b"
@@ -31,6 +31,64 @@ desktop_packages() {
   return 0
 }
 
+# Hyprland is newer than what some distros carry: Debian 13 has it in trixie-backports, Void
+# only in a third-party repository (blackhole-vl, the one Hyprland's own wiki points to).
+hyprland_repo() {
+  case $DISTRO in
+    debian)
+      local suite; suite=$(. /etc/os-release; echo "${VERSION_CODENAME:-trixie}")
+      # Debian 14 (forky) and later carry Hyprland themselves.
+      [[ $suite == trixie ]] || return 0
+      if ! apt-cache policy 2>/dev/null | grep -q "$suite-backports"; then
+        info "Adding Debian $suite-backports (Hyprland)"
+        cat >/etc/apt/sources.list.d/tuxcraft-backports.sources <<EOF
+# Written by tuxcraft: Hyprland comes from here on Debian 13. Backports install only what is asked
+# for (apt -t $suite-backports); nothing else is upgraded from it.
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: $suite-backports
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+        run apt-get update
+      fi ;;
+    void)
+      local conf=/etc/xbps.d/20-tuxcraft-hyprland.conf
+      if [[ ! -f $conf ]]; then
+        info "Adding the blackhole-vl repository (Hyprland is not in Void's own)"
+        echo "repository=https://mirror.black-hole.dev/$(xbps-uhelper arch)" >"$conf"
+        # xbps asks before trusting the repository's signing key, -y or not, and the question
+        # has no newline, so it never reaches the screen: answer it here.
+        run bash -c 'yes | xbps-install -S' || warn "Could not reach the Hyprland repository (see $TUX_LOG)"
+      fi ;;
+  esac
+}
+
+# Hyprland's own packages (hyprland, hyprlock, hypridle, the portal) come together from one
+# source: on Debian 13 all from backports, so their libraries match.
+hyprland_packages() {
+  local own=(hyprland hyprlock hypridle xdg-desktop-portal-hyprland) suite
+  if [[ $DISTRO == debian ]]; then
+    suite=$(. /etc/os-release; echo "${VERSION_CODENAME:-trixie}")
+    if [[ $suite == trixie ]]; then
+      # -t, not hyprland/$suite-backports: Hyprland needs newer libraries than trixie's (libxkbcommon)
+      # and apt only upgrades those with -t.
+      DEBIAN_FRONTEND=noninteractive run apt-get install -y -t "$suite-backports" "${own[@]}" ||
+        warn "Hyprland from $suite-backports did not install (see $TUX_LOG)"
+      # But -t also takes the portal's libpipewire from backports (1.6 there, 1.4 in trixie) when
+      # PipeWire is not installed yet, and trixie's pipewire, wireplumber and waybar then cannot
+      # install at all. So the rest of PipeWire follows it to backports.
+      if [[ $(dpkg-query -W -f='${Version}' libpipewire-0.3-0t64 2>/dev/null) == *bpo* ]]; then
+        info "PipeWire follows Hyprland to $suite-backports"
+        DEBIAN_FRONTEND=noninteractive run apt-get install -y -t "$suite-backports" \
+          pipewire pipewire-pulse pipewire-alsa pipewire-jack wireplumber ||
+          warn "PipeWire from $suite-backports did not install (see $TUX_LOG)"
+      fi
+    fi
+  fi
+  pkg_install_groups hyprland
+}
+
 install_runtime() {
   step "Installing tuxcraft tools"
   if [[ $(readlink -f "$TUX_SRC") != "$TUX_SHARE" ]]; then
@@ -41,11 +99,13 @@ install_runtime() {
   local f
   for f in "$TUX_SHARE"/bin/*; do install -m755 "$f" "/usr/local/bin/$(basename "$f")"; done
   # Commands tuxcraft no longer has: an update takes them out too (copying alone would leave them).
-  for f in tux-easymode; do rm -f "/usr/local/bin/$f"; done
+  for f in tux-easymode tux-xfce tux-warm tux-winslot tux-pointer tux-layout tux-sticky tux-windows; do
+    rm -f "/usr/local/bin/$f"
+  done
   mkdir -p "$TUX_ETC"
   cat >"$TUX_ETC/session.conf" <<EOF
 # Written by tuxcraft. tux-session reads this at login.
-SESSION=${TUX_SESSION%%+*}
+SESSION=${TUX_SESSION%%+*}   # the first one: what the login screen starts until you pick another
 NVIDIA=${TUX_NVIDIA:-no}
 DISTRO=$DISTRO
 BROWSER=${TUX_BROWSER:-firefox}
@@ -193,11 +253,16 @@ EOF
     svc_enable lightdm
   fi
   # Session entries. tuigreet's F3 menu lists only tuxcraft's own (/etc/tuxcraft/*sessions, see
-  # --xsessions/--sessions above), not the plain "i3" / "Xfce Session" ones the packages put in
-  # /usr/share. Copies go there too, for other display managers (the LightDM fallback).
-  # Only for the desktops that are installed (an Xfce-only install has no i3). Xfce's: tux-xfce.
-  session_entry x tuxcraft-i3 "tuxcraft (i3)" "tux-session i3" "$(command -v i3)"
-  session_entry wayland tuxcraft-sway "tuxcraft (sway)" "tux-session sway" "$(command -v sway)"
+  # --xsessions/--sessions above), not the plain "Hyprland" one the package puts in /usr/share.
+  # Copies go there too, for other display managers (the LightDM fallback). dwm's: tux-dwm.
+  local hypr=''
+  [[ $TUX_SESSION == *hyprland* ]] && hypr=$(command -v Hyprland || command -v start-hyprland || true)
+  session_entry wayland tuxcraft-hyprland "tuxcraft (Hyprland)" "tux-session hyprland" "$hypr"
+  # The desktops tuxcraft no longer has (i3, sway, Xfce): out of the login screen.
+  session_entry x tuxcraft-i3 '' '' ''
+  session_entry x tuxcraft-xfce '' '' ''
+  session_entry wayland tuxcraft-sway '' '' ''
+  rm -f /etc/xdg/autostart/tuxcraft-xfce.desktop
   # Console palette and a font sized for the screen at boot (themed TTY + greeter), see tux-console
   if [[ $INIT == systemd ]]; then
     cat >/etc/systemd/system/tuxcraft-vtrgb.service <<'EOF'
@@ -239,10 +304,10 @@ deploy_dotfiles() {
   done < <(find "$src" -type f -print0)
   [[ -d $backup ]] && info "Previous configs saved in ${backup/#$TUX_HOME/\~}"
 
-  # Keyboard layout for sway (X11 reads /etc/X11/xorg.conf.d)
-  mkdir -p "$TUX_HOME/.config/sway"
-  printf 'input type:keyboard {\n    xkb_layout %s\n    xkb_numlock enabled\n    repeat_delay 220\n    repeat_rate 40\n}\ninput type:touchpad {\n    tap enabled\n    natural_scroll disabled\n    dwt enabled\n}\n' \
-    "$TUX_KEYMAP" >"$TUX_HOME/.config/sway/input.conf"
+  # Keyboard layout for Hyprland (X11 reads /etc/X11/xorg.conf.d)
+  mkdir -p "$TUX_HOME/.config/hypr"
+  printf -- '-- Written by tuxcraft (keyboard layout from the installer). Your own changes: local.d/.\nhl.config({ input = { kb_layout = "%s" } })\n' \
+    "$TUX_KEYMAP" >"$TUX_HOME/.config/hypr/input.lua"
 
   # Remember the choices so tux-theme/tux-font can re-render later.
   mkdir -p "$TUX_HOME/.config/tuxcraft"
@@ -382,16 +447,14 @@ desktop_stage() {
   desktop_packages
   extras_stage
   install_runtime
-  if [[ $TUX_SESSION == *xfce* ]]; then
-    step "Xfce session"
-    run /usr/local/bin/tux-xfce system || warn "Xfce setup failed (see $TUX_LOG); later: tux-xfce install"
-  fi
   # dwm (tux-dwm): built from src/. An update rebuilds it when its sources changed, also for a dwm
-  # added later with tux-dwm install (the answers say i3+dwm then).
+  # added later with tux-dwm install (the answers say dwm+hyprland then).
   if [[ $TUX_SESSION == *dwm* ]]; then
     step "dwm session"
     run /usr/local/bin/tux-dwm system || warn "dwm setup failed (see $TUX_LOG); later: tux-dwm install"
   fi
+  # Allow / Deny admin prompts (tux-uac on): back into the PAM files a package update replaced.
+  run /usr/local/bin/tux-uac apply || warn "Could not apply the admin prompt setting (tux-uac)"
   thunar_no_wallpaper_plugin
   void_pipewire
   desktop_services

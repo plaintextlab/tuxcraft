@@ -22,13 +22,6 @@ while (($#)); do
 done
 
 for t in ${want:-kitty} kitty st alacritty foot xterm; do command -v "$t" >/dev/null && break; done
-# tux-warm (fast app start) keeps `alacritty --daemon` running: a window from it opens
-# at once. Falls through to a normal start if that daemon is not there.
-sock=${XDG_RUNTIME_DIR:-/nonexistent}/tux-warm/alacritty.sock
-if [[ $t == alacritty && -S $sock ]] &&
-   alacritty msg --socket "$sock" create-window ${class:+--class "$class"} ${title:+--title "$title"} --working-directory "${dir:-$PWD}" ${cmd[0]:+-e "${cmd[@]}"} 2>/dev/null; then
-  exit 0
-fi
 case $t in
   # One kitty process for all windows (--single-instance): a new window opens in a few ms
   # instead of starting kitty from scratch each time.

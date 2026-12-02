@@ -22,7 +22,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
           shellcheck --version
-          mapfile -t files < <(grep -rlE '^#!.*(ba)?sh|^# shellcheck shell=' --exclude-dir=.git --exclude-dir=dotfiles . ; ls dotfiles/.config/polybar/*.sh dotfiles/.config/polybar/scripts/*.sh)
+          mapfile -t files < <(grep -rlE '^#!.*(ba)?sh|^# shellcheck shell=' --exclude-dir=.git --exclude-dir=dotfiles . ; ls dotfiles/.config/tuxcraft/bar/*.sh)
           # Warnings and errors fail the build; style notes are shown but do not.
           shellcheck -x --severity=warning "${files[@]}"
           shellcheck -x -f gcc "${files[@]}" || true
@@ -73,14 +73,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { distro: arch,   session: i3,   flags: "" }
-          - { distro: arch,   session: sway, flags: "--luks" }
-          - { distro: debian, session: i3,   flags: "" }
-          - { distro: debian, session: sway, flags: "--luks" }
-          - { distro: void,   session: i3,   flags: "" }
-          - { distro: void,   session: sway, flags: "--luks" }
-          - { distro: arch,   session: i3,   flags: "--bios" }
-          - { distro: debian, session: i3,   flags: "--target free" }
+          - { distro: arch,   session: dwm,      flags: "" }
+          - { distro: arch,   session: hyprland, flags: "--luks" }
+          - { distro: debian, session: dwm,      flags: "" }
+          - { distro: debian, session: hyprland, flags: "--luks" }
+          - { distro: void,   session: dwm,      flags: "" }
+          - { distro: void,   session: hyprland, flags: "--luks" }
+          - { distro: arch,   session: dwm,      flags: "--bios" }
+          - { distro: debian, session: dwm,      flags: "--target free" }
     name: vm (${{ matrix.distro }}, ${{ matrix.session }} ${{ matrix.flags }})
     steps:
       - uses: actions/checkout@v4

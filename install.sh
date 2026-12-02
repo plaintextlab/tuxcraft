@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tuxcraft — one script from a live ISO (or a minimal install) to a complete i3/sway desktop.
+# tuxcraft — one script from a live ISO (or a minimal install) to a complete dwm/Hyprland desktop.
 #
 #   From a live ISO (Arch / Debian live / Void):   erases a disk, installs everything
 #   From an installed system:                       sets up the desktop on top of it
@@ -59,6 +59,7 @@ Usage: sudo ./install.sh [options]
   --desktop       set up the desktop on this running system even if it looks like a live ISO
   --no-reboot     do not reboot when the install is finished (unattended runs)
   --update        already set up: keep every saved answer, just bring tuxcraft up to date
+  --session S     the desktop: dwm, hyprland or dwm+hyprland (with --update it replaces the saved one)
   -h, --help      this help
 
 Answer keys (see README): TUX_DISTRO TUX_TARGET TUX_DISK TUX_PART TUX_ENCRYPT TUX_LUKS_PASSWORD
@@ -68,7 +69,7 @@ TUX_DEBIAN_SUITE TUX_POST_HOOK
 EOF
 }
 
-STAGE=wizard FORCE_DESKTOP=0 CONFIG='' NO_REBOOT=0 UPDATE=0
+STAGE=wizard FORCE_DESKTOP=0 CONFIG='' NO_REBOOT=0 UPDATE=0 SESSION_ARG=''
 ORIG_ARGS=("$@")
 while (($#)); do
   case $1 in
@@ -77,6 +78,12 @@ while (($#)); do
     --desktop) FORCE_DESKTOP=1 ;;
     --no-reboot) NO_REBOOT=1 ;;
     --update) UPDATE=1 ;;
+    --session)
+      case ${2:-} in
+        dwm|hyprland|dwm+hyprland) SESSION_ARG=$2 ;;
+        *) echo "--session takes dwm, hyprland or dwm+hyprland" >&2; exit 1 ;;
+      esac
+      shift ;;
     --stage) STAGE=$2; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage; exit 1 ;;
@@ -122,6 +129,20 @@ mkdir -p "$(dirname "$TUX_LOG")"
 
 # shellcheck source=/dev/null
 [[ -n $CONFIG ]] && . "$CONFIG"
+
+# Answers from before tuxcraft dropped i3, sway and Xfce: the nearest desktop it has now. The old
+# default (i3 and dwm) becomes the new one (dwm and Hyprland). --session wins over any of them.
+# Runs on an answers file here, and again in offer_update on the saved answers.
+settle_session() {
+  case ${TUX_SESSION:-} in
+    i3+dwm) TUX_SESSION=dwm+hyprland ;;
+    i3|xfce|i3+xfce|dwm+xfce|xfce+dwm) TUX_SESSION=dwm ;;
+    sway|i3+sway|sway+i3) TUX_SESSION=hyprland ;;
+  esac
+  [[ -z $SESSION_ARG ]] || TUX_SESSION=$SESSION_ARG
+  return 0
+}
+settle_session
 
 ANSWER_KEYS=(TUX_MODE TUX_DISTRO TUX_TARGET TUX_DISK TUX_PART TUX_ENCRYPT TUX_DEBIAN_SUITE TUX_HOSTNAME TUX_USER TUX_TIMEZONE TUX_LOCALE TUX_KEYMAP TUX_SESSION
              TUX_NVIDIA TUX_THEME TUX_FONT TUX_FONT_SIZE TUX_BROWSER TUX_BUNDLES TUX_EXTRA TUX_EXCLUDE BOOT_MODE)
@@ -199,6 +220,7 @@ offer_update() {
   [[ $TUX_HOW == redo ]] && return 0
   # shellcheck source=/dev/null
   . "$saved"
+  settle_session
   TUX_MODE=desktop TUX_UPDATE=1
   export TUX_UPDATE
   # The theme may have changed since (tux-theme): the user's state file is the truth.
@@ -280,15 +302,12 @@ wizard() {
   fi
 
   local nv_note=''
-  has_word "$GPU_VENDORS" nvidia && nv_note=' (sway on NVIDIA works, but i3 is smoother)'
-  # Default: i3 and the dwm session (BreadOnPenguins' look); i3 is what the login screen starts
-  # until you pick dwm there once (F3).
-  choose TUX_SESSION "Desktop$nv_note" i3+dwm \
-    "i3+dwm|i3 and dwm|both, pick one at login (F3); dwm in BreadOnPenguins' look, same keys as i3" \
-    "i3|X11 + i3|tiling, keyboard-driven, TUI apps; most compatible: screen sharing, games, old apps" \
-    "sway|Wayland + sway|same keys & look as i3, smoother, tear-free, newer" \
-    "xfce|X11 + Xfce|classic desktop: panel, menus, GUI apps; same theme and fonts" \
-    "i3+xfce|i3 and Xfce|both, pick one at login (F3); i3 lists TUI apps, Xfce GUI apps"
+  has_word "$GPU_VENDORS" nvidia && nv_note=' (Hyprland on NVIDIA works, but dwm is smoother)'
+  # Default: both; dwm is what the login screen starts until you pick Hyprland there once (F3).
+  choose TUX_SESSION "Desktop$nv_note" dwm+hyprland \
+    "dwm+hyprland|dwm and Hyprland|both, pick one at login (F3); same keys and theme in each" \
+    "dwm|X11 + dwm|BreadOnPenguins' look; most compatible: screen sharing, games, old apps" \
+    "hyprland|Wayland + Hyprland|animated, tear-free, newer; same keys as dwm"
 
   if has_word "$GPU_VENDORS" nvidia; then
     choose TUX_NVIDIA "NVIDIA GPU found ($NVIDIA_GEN). Install the proprietary driver?" yes \

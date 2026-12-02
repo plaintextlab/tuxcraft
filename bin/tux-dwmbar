@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # tux-dwmbar BLOCK — one block of the dwm session's status bar, run by dwmblocks (src/dwmblocks,
-# blocks.def.h). The same blocks as tuxcraft's polybar, in BreadOnPenguins' style (glyph + value),
+# blocks.def.h). The same blocks as the old polybar, in BreadOnPenguins' style (glyph + value),
 # and the same clicks: dwmblocks runs the block again with BLOCK_BUTTON set (1 left, 2 middle,
 # 3 right, 4/5 scroll).
 #   tux-dwmbar music|music-prev|music-toggle|music-next|collapse|cpu|memory|gpu|updates|bluetooth|
 #              volume|network|battery|power|record|clock
-# collapse: polybar's chevron (collapse.sh). CPU, memory and GPU start hidden; click 󰅁 to show
+# collapse: a chevron. CPU, memory and GPU start hidden; click 󰅁 to show
 # them, 󰅂 to hide them again (Windows tray-overflow style).
 #   tux-dwmbar refresh [BLOCK]   update the bar now (every block, or one)
 # Slow blocks (updates, Bluetooth) print what they found last time and look again in the
 # background, so dwmblocks never waits for them.
 set -uo pipefail
 RT=${XDG_RUNTIME_DIR:-/tmp}/tux-dwmbar-$UID
-POLY=$HOME/.config/polybar/scripts   # the polybar block scripts, shared (their colour tags are dropped)
+POLY=$HOME/.config/tuxcraft/bar   # the bar block scripts, shared with waybar (their colour tags are converted)
 T=tux-term   # not $TERMINAL: the --class / -e arguments below are tux-term's (it picks the terminal)
 BTN=${BLOCK_BUTTON:-}
 mkdir -p "$RT"

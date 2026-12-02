@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# tux-hypr — the Hyprland session's helper (the twin of tux-dwm for dwm).
+#   tux-hypr dispatch 'LUA'      run a dispatcher, e.g. tux-hypr dispatch 'hl.dsp.focus({ workspace = "3" })'
+#   tux-hypr workspace NAME      go to a workspace
+#   tux-hypr events              Hyprland's event stream, one "EVENT>>DATA" line each (until logout)
+#   tux-hypr windows             window switcher (Super+O): every open window, pick one to go there
+#   tux-hypr layout              layout menu (Super+Ctrl+L): dwindle, master, scrolling
+#   tux-hypr floatall            float / tile every window on this workspace (Super+Alt+Space)
+#   tux-hypr pin                 pin the window on every workspace, and say so (Super+Shift+S)
+#   tux-hypr quit                log out
+#   tux-hypr reload              read the config again (Super+Shift+R)
+# Hyprland 0.55+ (Lua config: ~/.config/hypr/hyprland.lua). Dispatchers are Lua calls: hl.dsp.*
+set -uo pipefail
+
+die() { printf 'tux-hypr: %s\n' "$*" >&2; exit 1; }
+[[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || [[ ${1:-} == "" || ${1:-} == -h ]] || die "not inside Hyprland"
+
+# A Lua string literal for any text (workspace names, window addresses).
+lua_str() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }
+
+dispatch() { hyprctl dispatch "$1" >/dev/null; }
+
+events() {
+  local sock="${XDG_RUNTIME_DIR:-/run/user/$UID}/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
+  [[ -S $sock ]] || die "no event socket ($sock)"
+  if command -v socat >/dev/null; then exec socat -u "UNIX-CONNECT:$sock" -
+  else exec python3 -c 'import socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])
+f = s.makefile("r", encoding="utf-8", errors="replace")
+for line in f: sys.stdout.write(line); sys.stdout.flush()' "$sock"
+  fi
+}
+
+windows() {
+  local -a addr label
+  local a l pick i
+  while IFS=$'\t' read -r a l; do addr+=("$a"); label+=("$l"); done < <(hyprctl -j clients 2>/dev/null |
+    jq -r '.[] | select(.mapped != false and .workspace.id > 0) | "\(.address)\t\(.workspace.name)  \(.class)  —  \(.title)"')
+  ((${#addr[@]})) || exit 0
+  pick=$(printf '%s\n' "${label[@]}" | tux-menu "windows") || exit 0
+  for i in "${!label[@]}"; do
+    [[ ${label[i]} == "$pick" ]] && { dispatch "hl.dsp.focus({ window = $(lua_str "address:${addr[i]}") })"; break; }
+  done
+}
+
+layout_menu() {
+  local pick
+  pick=$(printf '%s\n' \
+    "dwindle     each new window splits the focused one (Super+Shift+H / V pick the side)" \
+    "master      one big window left, the others stacked on the right" \
+    "scrolling   windows side by side on an endless strip, the screen scrolls along" | tux-menu "layout") || exit 0
+  pick=${pick%% *}
+  [[ -n $pick ]] && hyprctl eval "hl.config({ general = { layout = $(lua_str "$pick") } })" >/dev/null
+}
+
+floatall() {
+  local ws addr floating any_tiled=0
+  ws=$(hyprctl -j activeworkspace | jq -r '.id')
+  # Any tiled window here: float them all; all floating already: tile them all.
+  hyprctl -j clients | jq -r --argjson ws "$ws" '.[] | select(.workspace.id == $ws) | "\(.address) \(.floating)"' >"${XDG_RUNTIME_DIR:-/tmp}/tux-hypr.floatall"
+  grep -q ' false$' "${XDG_RUNTIME_DIR:-/tmp}/tux-hypr.floatall" && any_tiled=1
+  while read -r addr floating; do
+    if ((any_tiled)); then [[ $floating == false ]] || continue; act=enable
+    else act=disable; fi
+    dispatch "hl.dsp.window.float({ window = $(lua_str "address:$addr"), action = \"$act\" })"
+  done <"${XDG_RUNTIME_DIR:-/tmp}/tux-hypr.floatall"
+  rm -f "${XDG_RUNTIME_DIR:-/tmp}/tux-hypr.floatall"
+}
+
+pin() {
+  local w
+  w=$(hyprctl -j activewindow 2>/dev/null)
+  [[ -n $w && $w != "{}" ]] || exit 0
+  if [[ $(jq -r '.floating' <<<"$w") != true ]]; then
+    dispatch 'hl.dsp.window.float({ action = "enable" })'   # only floating windows can be pinned
+  fi
+  dispatch 'hl.dsp.window.pin({ action = "toggle" })'
+  if [[ $(hyprctl -j activewindow | jq -r '.pinned') == true ]]; then
+    notify-send -a tuxcraft -t 2000 "Pinned" "$(jq -r '.class' <<<"$w") shows on every workspace"
+  else
+    notify-send -a tuxcraft -t 2000 "Unpinned" "$(jq -r '.class' <<<"$w") stays on this workspace"
+  fi
+}
+
+case ${1:-} in
+  dispatch)  shift; [[ $# -gt 0 ]] || die "dispatch: what?"; dispatch "$*" ;;
+  workspace) dispatch "hl.dsp.focus({ workspace = $(lua_str "${2:?workspace name}") })" ;;
+  events)    events ;;
+  windows)   windows ;;
+  layout)    layout_menu ;;
+  floatall)  floatall ;;
+  pin)       pin ;;
+  quit)      if command -v hyprshutdown >/dev/null; then exec hyprshutdown; else dispatch 'hl.dsp.exit()'; fi ;;
+  reload)    hyprctl reload >/dev/null ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

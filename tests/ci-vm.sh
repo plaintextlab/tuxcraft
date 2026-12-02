@@ -2,7 +2,7 @@
 # ci-vm.sh — fully unattended end-to-end test: install from the tuxcraft ISO into a QEMU VM,
 # boot the result, run tests/vm-check.sh inside it, and exit with its verdict.
 #
-#   tests/ci-vm.sh ISO DISTRO [--session i3|sway] [--luks] [--bios] [--target disk|free]
+#   tests/ci-vm.sh ISO DISTRO [--session dwm|hyprland|dwm+hyprland] [--luks] [--bios] [--target disk|free]
 #
 # No keystrokes are needed for the install: a second virtual disk labelled TUXCFG carries
 # answers.conf, a post-install hook and a report URL (see iso/airootfs/usr/local/bin/tuxcraft-live).
@@ -15,7 +15,7 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ISO=${1:?usage: ci-vm.sh ISO DISTRO [options]}; DISTRO=${2:?distro}; shift 2
-SESSION=i3 LUKS=0 FW=uefi TARGET_MODE=disk
+SESSION=dwm LUKS=0 FW=uefi TARGET_MODE=disk
 while (($#)); do
   case $1 in
     --session) SESSION=$2; shift ;;

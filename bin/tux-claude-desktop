@@ -21,7 +21,7 @@ LOG=$STATE/claude-desktop.log
 KEY_URL=https://downloads.claude.ai/claude-desktop/key.asc
 KEY_FPR=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
 REPO='deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main'
-# Chromium picks its secret store from XDG_CURRENT_DESKTOP and does not know i3 or sway, so it
+# Chromium picks its secret store from XDG_CURRENT_DESKTOP and does not know dwm or Hyprland, so it
 # falls back to plain text and the app says "no system keyring". Every start must pass this:
 # one start without it switches stores and the saved sign-in can no longer be read.
 STORE=--password-store=gnome-libsecret

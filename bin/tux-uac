@@ -1,0 +1,272 @@
+#!/usr/bin/env bash
+# tux-uac [on|off|status] — Allow / Deny instead of your password when something needs admin
+# rights, like Windows' UAC prompt.
+#   on       sudo, sudo -i, pkexec and the desktop's admin dialogs (polkit) ask "Allow / Deny"
+#            instead of the password (asks for the password one last time, to switch it on)
+#   off      back to the password everywhere
+#   status   is it on? (exit 0 when on)
+# Where it asks: on your desktop (the themed menu: fuzzel in Hyprland, rofi in dwm), with the
+# command that wants the rights; in a text console with no desktop, as "Allow? [y/N]" in the
+# terminal. Deny (or Esc, or no answer in 60 s) refuses. When it cannot ask (an SSH login, sudo
+# with no terminal and no desktop) the password prompt is used as before.
+# Only for members of the wheel group (the admins); the login screen, the lock screen and su
+# still need the password.
+# Know this: any program you run can ask, and in dwm (X11) a program could even click Allow
+# by itself (Hyprland does not let one app press keys in another). It is about as safe as
+# sudo without a password; turn it off again with: tux-uac off
+#
+# How: four lines at the top of the auth part of /etc/pam.d/sudo, sudo-i and polkit-1, between
+# "# tuxcraft-uac begin" and "# tuxcraft-uac end". tux-update puts them back if a package update
+# replaced those files. pam_exec runs "tux-uac can-ask", "ask" and "denied" as root. Only a Deny
+# you picked refuses: if the prompt itself fails, the password prompt follows as before, so a
+# broken prompt never locks you out of sudo.
+set -uo pipefail
+FLAG=/etc/tuxcraft/uac
+SERVICES=(sudo sudo-i polkit-1)
+SELF=/usr/local/bin/tux-uac
+BEGIN='# tuxcraft-uac begin (tux-uac off takes this out)'
+END='# tuxcraft-uac end'
+TIMEOUT=60
+MARK=/run/tux-uac   # "denied.<pid>": you said no to that request (read by the "denied" step)
+
+die() { printf 'tux-uac: %s\n' "$*" >&2; exit 1; }
+
+block() {
+  printf '%s\n' "$BEGIN" \
+    'auth [success=ignore default=3] pam_succeed_if.so quiet user ingroup wheel' \
+    "auth [success=ignore default=2] pam_exec.so quiet $SELF can-ask" \
+    "auth [success=done default=ignore] pam_exec.so quiet $SELF ask" \
+    "auth [success=die default=ignore] pam_exec.so quiet $SELF denied" \
+    "$END"
+}
+
+# A PAM file for polkit where the distro has none (Debian: polkit then falls back to "other").
+polkit_file() {
+  if [[ -f /etc/pam.d/common-auth ]]; then
+    printf '%s\n' '#%PAM-1.0' '# Written by tux-uac (Debian has no polkit-1 file; these are what "other" would use).' \
+      '@include common-auth' '@include common-account' '@include common-password' '@include common-session-noninteractive'
+  else
+    printf '%s\n' '#%PAM-1.0' '# Written by tux-uac.' 'auth include system-auth' 'account include system-auth' \
+      'password include system-auth' 'session include system-auth'
+  fi
+}
+
+strip_block() {  # strip_block FILE
+  sed -i "/^# tuxcraft-uac begin/,/^# tuxcraft-uac end/d" "$1"
+}
+
+insert_block() {  # insert_block FILE: after the #%PAM-1.0 header, before every other line
+  local f=$1 tmp
+  strip_block "$f"
+  tmp=$(mktemp) || return 1
+  if head -n1 "$f" | grep -q '^#%PAM'; then
+    { head -n1 "$f"; block; tail -n +2 "$f"; } >"$tmp"
+  else
+    { block; cat "$f"; } >"$tmp"
+  fi
+  cat "$tmp" >"$f"; rm -f "$tmp"
+}
+
+pam_module_ok() {
+  local d
+  for d in /usr/lib/security /lib/security /usr/lib/*/security /lib/*/security /usr/lib64/security; do
+    [[ -f $d/pam_exec.so && -f $d/pam_succeed_if.so ]] && return 0
+  done
+  return 1
+}
+
+system_on() {
+  [[ $EUID -eq 0 ]] || die "run as root"
+  pam_module_ok || die "pam_exec / pam_succeed_if not found: left the password prompt as it is"
+  getent group wheel >/dev/null || die "no wheel group"
+  local s f
+  for s in "${SERVICES[@]}"; do
+    f=/etc/pam.d/$s
+    if [[ ! -f $f ]]; then
+      [[ $s == polkit-1 ]] || continue
+      polkit_file >"$f"; echo "# tux-uac created this file" >>"$f"
+    fi
+    insert_block "$f"
+  done
+  mkdir -p "${FLAG%/*}"; date '+%F %T' >"$FLAG"
+}
+
+system_off() {
+  [[ $EUID -eq 0 ]] || die "run as root"
+  local s f
+  for s in "${SERVICES[@]}"; do
+    f=/etc/pam.d/$s
+    [[ -f $f ]] || continue
+    strip_block "$f"
+    grep -q '^# tux-uac created this file' "$f" && rm -f "$f"
+  done
+  rm -f "$FLAG"
+}
+
+# tux-update / the installer: put the lines back when it is on (package updates may have replaced
+# the files), take them out when it is off.
+system_apply() {
+  [[ $EUID -eq 0 ]] || die "run as root"
+  if [[ -f $FLAG ]]; then system_on; else system_off; fi
+}
+
+on_now() {
+  local s
+  [[ -f $FLAG ]] || return 1
+  for s in sudo; do grep -q '^# tuxcraft-uac begin' "/etc/pam.d/$s" 2>/dev/null || return 1; done
+}
+
+# ------------------------------------------------------------------- run by pam_exec (as root)
+# The program asking: pam_exec's parent (sudo, or polkit's helper).
+requester_env() {  # requester_env NAME: one variable from the asking process's environment
+  tr '\0' '\n' <"/proc/$PPID/environ" 2>/dev/null | sed -n "s/^$1=//p" | head -n1
+}
+
+# The user's desktop: DISPLAY / WAYLAND_DISPLAY and friends, from sudo's own environment (sudo
+# typed in a terminal on the desktop), else from the user's desktop programs (polkit: its helper
+# has no environment). Sets DSP_* variables; fails when there is none.
+find_desktop() {
+  local uid=$1 pid k v
+  DSP_WAYLAND=$(requester_env WAYLAND_DISPLAY) DSP_X=$(requester_env DISPLAY)
+  DSP_RUNTIME=$(requester_env XDG_RUNTIME_DIR) DSP_XAUTH=$(requester_env XAUTHORITY)
+  DSP_HYPR=$(requester_env HYPRLAND_INSTANCE_SIGNATURE)
+  if [[ -z $DSP_WAYLAND$DSP_X && ${PAM_SERVICE:-} == polkit-1 ]]; then
+    for pid in $(pgrep -u "$uid" -x 'waybar|dwmblocks|dunst' 2>/dev/null); do
+      while IFS='=' read -r k v; do
+        case $k in
+          WAYLAND_DISPLAY) DSP_WAYLAND=$v ;; DISPLAY) DSP_X=$v ;; XDG_RUNTIME_DIR) DSP_RUNTIME=$v ;;
+          XAUTHORITY) DSP_XAUTH=$v ;; HYPRLAND_INSTANCE_SIGNATURE) DSP_HYPR=$v ;;
+        esac
+      done < <(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null)
+      [[ -n $DSP_WAYLAND$DSP_X ]] && break
+    done
+  fi
+  DSP_RUNTIME=${DSP_RUNTIME:-/run/user/$uid}
+  if [[ -n $DSP_WAYLAND ]]; then
+    [[ -S $DSP_RUNTIME/$DSP_WAYLAND ]] && command -v fuzzel >/dev/null && return 0
+  fi
+  if [[ -n $DSP_X ]]; then
+    command -v rofi >/dev/null && return 0
+  fi
+  return 1
+}
+
+# The asking process's controlling terminal, if it has one we can talk on.
+tty_ok() {
+  [[ ${PAM_SERVICE:-} == sudo* ]] || return 1
+  { : <>/dev/tty; } 2>/dev/null
+}
+
+from_ssh() {
+  [[ -n ${PAM_RHOST:-} ]] && return 0
+  [[ -n $(requester_env SSH_CONNECTION)$(requester_env SSH_TTY) ]]
+}
+
+# What wants the rights, for the question.
+what() {
+  local cmd
+  if [[ ${PAM_SERVICE:-} == sudo* ]]; then
+    cmd=$(tr '\0' ' ' <"/proc/$PPID/cmdline" 2>/dev/null)
+    cmd=${cmd% }
+    [[ ${#cmd} -gt 120 ]] && cmd="${cmd:0:117}..."
+    printf '%s' "${cmd:-sudo}"
+  else
+    printf '%s' "an app (polkit; the details are in its own window)"
+  fi
+}
+
+can_ask() {
+  [[ -f $FLAG ]] || return 1
+  local u=${PAM_USER:-} uid
+  [[ -n $u ]] || return 1
+  uid=$(id -u "$u" 2>/dev/null) || return 1
+  from_ssh && return 1
+  find_desktop "$uid" && return 0
+  tty_ok
+}
+
+# 0 = Allow, 1 = Deny (picked, Esc or no answer in time), 2 = the menu could not run.
+ask_desktop() {  # ask_desktop USER UID HOME QUESTION
+  local u=$1 uid=$2 home=$3 q=$4 pick gid rc start
+  gid=$(id -g "$u")
+  local -a envs=(HOME="$home" USER="$u" LOGNAME="$u" PATH=/usr/local/bin:/usr/bin:/bin
+                 XDG_RUNTIME_DIR="$DSP_RUNTIME" XDG_CONFIG_HOME="$home/.config")
+  local -a as_user=(setpriv --reuid="$uid" --regid="$gid" --init-groups env -i)
+  if [[ -n $DSP_WAYLAND ]]; then
+    envs+=(WAYLAND_DISPLAY="$DSP_WAYLAND")
+    [[ -n $DSP_HYPR ]] && envs+=(HYPRLAND_INSTANCE_SIGNATURE="$DSP_HYPR")
+    start=$SECONDS
+    pick=$(printf '%s\n' "Deny" "Allow" |
+      timeout "$TIMEOUT" "${as_user[@]}" "${envs[@]}" fuzzel --dmenu --no-sort --lines 2 --width 70 \
+        --prompt "Admin rights for: $q  > ")
+    rc=$?
+  else
+    envs+=(DISPLAY="$DSP_X")
+    [[ -n $DSP_XAUTH ]] && envs+=(XAUTHORITY="$DSP_XAUTH")
+    start=$SECONDS
+    pick=$(printf '%s\n' "Deny" "Allow" |
+      timeout "$TIMEOUT" "${as_user[@]}" "${envs[@]}" rofi -dmenu -i -no-custom -p "admin rights" \
+        -mesg "$q wants to make changes to this computer as administrator." -l 2)
+    rc=$?
+  fi
+  [[ $pick == Allow ]] && return 0
+  [[ $pick == Deny || $rc == 124 ]] && return 1          # picked Deny, or no answer in time
+  # Closed with Esc counts as Deny; a menu that died at once (could not open) does not.
+  (( rc == 1 && SECONDS - start >= 1 )) && return 1
+  return 2
+}
+
+ask_tty() {  # ask_tty QUESTION
+  local a=''
+  {
+    printf '\n\e[1m%s\e[0m wants admin rights.\nAllow? [y/N] ' "$1"
+    read -r -t "$TIMEOUT" a || a=''
+    printf '\n'
+  } <>/dev/tty >&0 2>&0
+  [[ ${a,,} == y || ${a,,} == yes ]]
+}
+
+ask() {
+  [[ -f $FLAG ]] || return 1
+  local u=${PAM_USER:-} uid home q rc
+  uid=$(id -u "$u" 2>/dev/null) || return 1
+  home=$(getent passwd "$u" | cut -d: -f6)
+  q=$(what)
+  if find_desktop "$uid"; then ask_desktop "$u" "$uid" "$home" "$q"; rc=$?
+  elif tty_ok; then ask_tty "$q"; rc=$?
+  else rc=2; fi
+  case $rc in
+    0) logger -t tux-uac "allowed for $u: $q"; return 0 ;;
+    1) logger -t tux-uac "denied for $u: $q"
+       mkdir -p -m 700 "$MARK"; : >"$MARK/denied.$PPID" ;;
+    *) logger -t tux-uac "could not ask $u (password prompt instead): $q" ;;
+  esac
+  return 1
+}
+
+# Right after "ask": succeeds (and PAM then refuses) only when you picked Deny for this request.
+denied() {
+  local f=$MARK/denied.$PPID
+  [[ -e $f ]] || return 1
+  rm -f "$f"
+  return 0
+}
+
+case ${1:-status} in
+  can-ask) [[ ${PAM_TYPE:-} == auth ]] || exit 1; can_ask ;;
+  ask)     [[ ${PAM_TYPE:-} == auth ]] || exit 1; ask ;;
+  denied)  [[ ${PAM_TYPE:-} == auth ]] || exit 1; denied ;;
+  on)
+    if [[ $EUID -eq 0 ]]; then system_on; else sudo "$(readlink -f "$0")" system-on || exit 1; fi
+    echo "Admin rights now ask Allow / Deny instead of the password (tux-uac off undoes it)." ;;
+  off)
+    if [[ $EUID -eq 0 ]]; then system_off; else sudo "$(readlink -f "$0")" system-off || exit 1; fi
+    echo "Admin rights ask for the password again." ;;
+  system-on)  system_on ;;
+  system-off) system_off ;;
+  apply)      system_apply ;;
+  status)
+    if on_now; then echo "on: Allow / Deny instead of the password (since $(cat "$FLAG"))"; exit 0
+    else echo "off: the password is asked (tux-uac on switches to Allow / Deny)"; exit 1; fi ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# tux-dwt [start|stop|status] — switch the touchpad off while you type (i3 / X11).
+# tux-dwt [start|stop|status] — switch the touchpad off while you type (dwm / X11; Hyprland has its own).
 #   libinput's own "disable while typing" lets the touchpad back in 0.2-0.5 s after a key, so a
 #   palm or thumb resting on it between words still moves the pointer or taps. This keeps it off
 #   until no key has been pressed for DWT_MS (default 600 ms). Modifier keys alone (Ctrl, Shift,
 #   Alt, Super) do not count, so Ctrl+click and Shift+scroll still work.
 #   Set DWT_MS in ~/.config/tuxcraft/state (0 = off: libinput's own guard only), then
-#   tux-dwt restart. tux-autostart starts it on i3; sway uses libinput's dwt (input.conf).
+#   tux-dwt restart. tux-autostart starts it in dwm; Hyprland uses libinput's dwt (hyprland.lua).
 set -uo pipefail
 DWT_MS=600
 # shellcheck source=/dev/null

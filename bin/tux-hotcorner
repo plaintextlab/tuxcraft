@@ -2,7 +2,7 @@
 # tux-hotcorner — hot corner like GNOME's: rest the mouse in the top-left corner of the screen for
 # half a second and the workspace overview opens (the same grid as Super+Space); passing through
 # the corner on the way to something does nothing. Rest it there again to close the overview.
-# X11 sessions (dwm, i3); tux-autostart starts it. Off with HOT_CORNER=0 in ~/.config/tuxcraft/state.
+# The dwm session (X11); tux-autostart starts it. Off with HOT_CORNER=0 in ~/.config/tuxcraft/state.
 #   It fires once per visit: move away from the corner before it can fire again. Not while a mouse
 #   button is held (dragging a window or a file there) or while a fullscreen window has focus
 #   (games, video), where the pointer often ends up in a corner.

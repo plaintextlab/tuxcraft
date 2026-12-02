@@ -1,6 +1,6 @@
 /* tuxcraft dwm: BreadOnPenguins' build (github.com/BreadOnPenguins/dwm, her patches and look),
- * with tuxcraft's keybindings: the same keys as the i3 session (~/.config/tuxcraft/wm/common.conf
- * and ~/.config/i3/config), so Super+K (tux-keys) is right in both.
+ * with tuxcraft's keybindings: the same keys as the Hyprland session (~/.config/hypr/hyprland.lua).
+ * Super+K (tux-keys) lists them from ~/.config/tuxcraft/wm/dwm-keys: keep it in step with these.
  *
  * Her patches: bartoggle, bulkill, colorbar, fixmultimon, focusfullscreen, focusmaster-return,
  * focusmonmouse, hide_vacant_tags, preventfocusshift, restartsig, spawntag, stacker, statuscmd,

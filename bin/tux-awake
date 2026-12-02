@@ -7,7 +7,7 @@
 #   Spotify...), or a program is sending sound that is not paused.
 #   A screen you locked yourself still goes dark as usual.
 #   AWAKE_MEDIA=off in the state file turns this off. tux-autostart starts it.
-#   i3: resets X's screen saver / DPMS timer. sway: runs swayidle itself and stops it while
+#   dwm: resets X's screen saver / DPMS timer. Hyprland: runs hypridle itself and stops it while
 #   something plays. Both: holds an "idle" inhibitor in logind (systemd-inhibit) while playing.
 set -uo pipefail
 AWAKE_MEDIA=on IDLE_LOCK_MIN=10
@@ -17,7 +17,7 @@ LOCK=${XDG_RUNTIME_DIR:-/tmp}/tux-awake.$UID.lock
 EVERY=30   # seconds between checks (X's timeout is at least 60 s)
 
 running() { pgrep -u "$UID" -f '^bash .*tux-awake daemon' >/dev/null; }
-locked() { pgrep -u "$UID" -x 'i3lock|swaylock|xtrlock(-pam)?' >/dev/null; }
+locked() { pgrep -u "$UID" -x 'i3lock|hyprlock|xtrlock(-pam)?' >/dev/null; }
 wayland() { [[ -n ${WAYLAND_DISPLAY:-} ]]; }
 
 # Media players that say they are playing (MPRIS), one name per line.
@@ -42,16 +42,20 @@ sounds() {
 }
 playing() { { players; sounds; } | tr '[:upper:]' '[:lower:]' | sort -u | paste -sd, -; }
 
-# --- sway: swayidle runs only while nothing plays ---------------------------------------------
-swayidle_on() {
-  (( IDLE_LOCK_MIN > 0 )) && command -v swayidle >/dev/null || return 0
-  pgrep -u "$UID" -x swayidle >/dev/null && return
-  local idle=$(( IDLE_LOCK_MIN * 60 ))
-  swayidle -w timeout "$idle" 'tux-lock --now' \
-    timeout $((idle + 300)) 'swaymsg "output * power off"' resume 'swaymsg "output * power on"' \
-    before-sleep 'tux-lock --now' >/dev/null 2>&1 &
+# --- Hyprland: hypridle runs only while nothing plays ------------------------------------------
+# Its config is written here (IDLE_LOCK_MIN can change), into the runtime folder.
+idler_on() {
+  (( IDLE_LOCK_MIN > 0 )) && command -v hypridle >/dev/null || return 0
+  pgrep -u "$UID" -x hypridle >/dev/null && return
+  local idle=$(( IDLE_LOCK_MIN * 60 )) conf=${XDG_RUNTIME_DIR:-/tmp}/tux-hypridle.conf
+  local on="hyprctl dispatch 'hl.dsp.dpms({ action = \"enable\" })'"
+  local off="hyprctl dispatch 'hl.dsp.dpms({ action = \"disable\" })'"
+  printf '%s\n' 'general {' '    lock_cmd = tux-lock --now' '    before_sleep_cmd = tux-lock --now' \
+    "    after_sleep_cmd = $on" '}' 'listener {' "    timeout = $idle" '    on-timeout = tux-lock --now' '}' \
+    'listener {' "    timeout = $((idle + 300))" "    on-timeout = $off" "    on-resume = $on" '}' >"$conf"
+  hypridle -c "$conf" >/dev/null 2>&1 &
 }
-swayidle_off() { pkill -u "$UID" -x swayidle; }
+idler_off() { pkill -u "$UID" -x hypridle; }
 
 # --- logind idle inhibitor (for anything that watches logind's idle hint) ---------------------
 INHIBIT=
@@ -66,21 +70,21 @@ inhibit_off() { [[ -n $INHIBIT ]] && { pkill -P "$INHIBIT" -x sleep; kill "$INHI
 
 daemon() {
   exec 9>"$LOCK"; flock -n 9 || exit 0
-  if [[ $AWAKE_MEDIA == off ]]; then wayland && swayidle_on; exit 0; fi
-  trap 'inhibit_off; wayland && swayidle_on; exit 0' TERM INT
+  if [[ $AWAKE_MEDIA == off ]]; then wayland && idler_on; exit 0; fi
+  trap 'inhibit_off; wayland && idler_on; exit 0' TERM INT
   local was='' now awake=0
-  wayland && swayidle_on
+  wayland && idler_on
   while :; do
     now=$(playing)
     if [[ -n $now ]] && ! locked; then
       [[ $now != "$was" ]] && echo "$(date '+%F %T') awake: $now"
-      if wayland; then swayidle_off; else xset s reset 2>/dev/null; fi
+      if wayland; then idler_off; else xset s reset 2>/dev/null; fi
       inhibit_on; awake=1
     elif ((awake)); then
       echo "$(date '+%F %T') idle timer back on"
       inhibit_off; awake=0
-      # A fresh swayidle counts from zero, like X after the last reset.
-      wayland && swayidle_on
+      # A fresh hypridle counts from zero, like X after the last reset.
+      wayland && idler_on
     fi
     was=$now
     sleep "$EVERY" & wait $!

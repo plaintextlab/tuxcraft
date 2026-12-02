@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tux-display [mirror|extend|tv|laptop|audio|status|start|stop|restart]  — external screens (i3 / X11).
+# tux-display [mirror|extend|tv|laptop|audio|status|start|stop|restart]  — external screens (dwm / X11).
 #   mirror    the TV / monitor shows the same picture as the laptop (default when one is plugged in)
 #   extend    the external screen is extra space, right of the laptop
 #   tv        only the external screen (laptop panel off)

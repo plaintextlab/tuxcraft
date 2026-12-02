@@ -21,7 +21,10 @@ SUDO=sudo; sudo -n true 2>/dev/null || { echo "sudo will ask for your password (
 . /etc/tuxcraft/session.conf 2>/dev/null || true
 # shellcheck source=/dev/null
 . "$HOME/.config/tuxcraft/state" 2>/dev/null || true
-SESSION=${SESSION:-i3}
+SESSION=${SESSION:-dwm}
+# session.conf names the session the login screen starts; the other one is there when its entry is.
+[[ $SESSION != *hyprland* && -e /etc/tuxcraft/wayland-sessions/tuxcraft-hyprland.desktop ]] && SESSION+=+hyprland
+[[ $SESSION != *dwm* && -e /etc/tuxcraft/xsessions/tuxcraft-dwm.desktop ]] && SESSION=dwm+$SESSION
 if [[ -d /run/systemd/system ]]; then INIT=systemd; else INIT=runit; fi
 enabled() {
   if [[ $INIT == systemd ]]; then systemctl is-enabled "$1"; else [[ -L /etc/runit/runsvdir/default/$1 ]]; fi
@@ -104,9 +107,10 @@ check "console palette written" test -f /etc/tuxcraft/vtrgb
 [[ $INIT == runit ]] && { check "dbus enabled" enabled dbus; check "elogind running (D-Bus activated)" pgrep -x elogind-daemon; }
 
 section "Desktop ($SESSION)"
-if [[ $SESSION == sway ]]; then apps=(sway waybar fuzzel swaylock swayidle swaybg grim slurp wl-copy cliphist)
-else apps=(i3 polybar rofi picom feh i3lock xss-lock maim xclip startx xsettingsd); fi
-apps+=(kitty tux-term tux-warm dunst nm-applet udiskie imv mpv playerctl gammastep pactl wpctl)
+apps=()
+[[ $SESSION == *hyprland* ]] && apps+=(Hyprland hyprctl hyprlock hypridle waybar fuzzel swaybg grim slurp wl-copy cliphist socat)
+[[ $SESSION == *dwm* ]] && apps+=(dwm dwmblocks rofi picom feh i3lock xss-lock maim xclip startx xsettingsd)
+apps+=(kitty tux-term dunst nm-applet udiskie imv mpv playerctl gammastep pactl wpctl)
 for a in "${apps[@]}"; do command -v "$a" >/dev/null || bad "missing: $a"; done
 ok "session programs checked"
 # Android phones (MTP): the GVFS backend, its volume monitor, and the watcher that mounts them.
@@ -117,10 +121,9 @@ check "polkit agent found" bash -c 'for p in $(grep -o "/usr/[^ ]*polkit[^ ]*age
 if [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
   ok "running inside a graphical session"
   for p in dunst; do check "$p running" pgrep -x "$p"; done
-  if [[ $SESSION == sway ]]; then check "waybar running" pgrep -x waybar; else check "polybar running" pgrep -x polybar; fi
+  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then check "waybar running" pgrep -x waybar; else check "dwmblocks running" pgrep -x dwmblocks; fi
   check "pipewire running" pgrep -x pipewire
-  check "fast app start running (tux-warm)" pgrep -u "$UID" -f "tux-warm daemon"
-  check "window slot keeper running (tux-winslot)" pgrep -u "$UID" -f "^python3 .*/tux-winslot"
+  check "recent programs watcher running (tux-recent)" pgrep -u "$UID" -f "tux-recent watch"
   check "audio server answers (pactl)" pactl info
 else
   wn "not in a graphical session: run this from a terminal on the desktop to check the live session too"
@@ -136,7 +139,7 @@ command -v wiremix >/dev/null || command -v pulsemixer >/dev/null || bad "no TUI
 
 section "Theme & fonts"
 tdir="$HOME/.config"
-left=$(grep -rl '{{' "$tdir/i3" "$tdir/sway" "$tdir/polybar" "$tdir/waybar" "$tdir/rofi" "$tdir/fuzzel" "$tdir/dunst" \
+left=$(grep -rl '{{' "$tdir/hypr" "$tdir/waybar" "$tdir/rofi" "$tdir/fuzzel" "$tdir/dunst" \
        "$tdir/kitty" "$tdir/alacritty" "$tdir/gtk-3.0" "$tdir/gtk-4.0" "$tdir/qt5ct" "$tdir/qt6ct" "$tdir/starship.toml" 2>/dev/null)
 [[ -z $left ]] && ok "all templates rendered" || bad "unrendered placeholders in: $left"
 check "GTK3 theme adw-gtk3 installed" bash -c 'ls -d /usr/share/themes/adw-gtk3* ~/.local/share/themes/adw-gtk3* 2>/dev/null | grep -q .'

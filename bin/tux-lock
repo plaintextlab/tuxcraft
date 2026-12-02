@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # tux-lock [--see-through] — themed lock screen. X11: pixelated screenshot + i3lock (from
-# debi3n blur-lock, but ~10x faster). Wayland: swaylock with the theme colours.
+# debi3n blur-lock, but ~10x faster). Hyprland: hyprlock (~/.config/hypr/hyprlock.conf, themed).
 #   --see-through (Super+Alt+L)  lock keyboard and mouse but leave the screen as it is, so a
 #        film keeps playing (xtrlock, X11 only). The cursor becomes a padlock; type your
-#        password and press Enter to unlock. Falls back to the normal lock on sway or when
+#        password and press Enter to unlock. Falls back to the normal lock on Hyprland or when
 #        xtrlock is missing or cannot check passwords.
 . "$HOME/.config/tuxcraft/colors.sh" 2>/dev/null
 
 if [[ ${1:-} == --see-through ]]; then
   why=''
-  if [[ -n ${WAYLAND_DISPLAY:-} ]]; then why="sway cannot lock without covering the screen"
+  if [[ -n ${WAYLAND_DISPLAY:-} ]]; then why="Hyprland cannot lock without covering the screen"
   elif ! command -v xtrlock >/dev/null; then why="xtrlock is not installed"
   elif pgrep -u "$UID" -x 'xtrlock(-pam)?' >/dev/null; then exit 0
   else
     notify-send -a lock -t 4000 "Keys locked" "Type your password and press Enter to unlock (Esc starts over)"
-    # Started from a key binding, i3 still holds the keyboard until the keys are let go, so
+    # Started from a key binding, dwm still holds the keyboard until the keys are let go, so
     # xtrlock's grab fails and it quits at once ("can't grab keyboard"): try again for ~3 s.
     # It also quits at once when it cannot check passwords (no PAM / shadow access).
     # xtrlock-pam (Arch, Void) covers the screen with the wallpaper unless told "-b none".
@@ -39,7 +39,9 @@ if [[ ${1:-} == --see-through ]]; then
   notify-send -a lock "See-through lock unavailable" "$why — using the normal lock"
 fi
 if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
-  pgrep -x swaylock >/dev/null || exec swaylock -f
+  pgrep -u "$UID" -x hyprlock >/dev/null && exit 0
+  playerctl pause 2>/dev/null
+  exec hyprlock
 fi
 pgrep -x i3lock >/dev/null && exit 0
 img="${XDG_RUNTIME_DIR:-/tmp}/tux-lock.png"

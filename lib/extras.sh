@@ -146,16 +146,6 @@ ensure_paru() {
   rm -rf "$t"
 }
 
-# Xfce's clipboard history (CopyQ): fallback to Flathub when the distro package is missing.
-# i3 and dwm use tux-clip (BreadOnPenguins' scripts), which needs only xclip.
-ensure_clipboard() {
-  [[ $TUX_SESSION == *xfce* ]] || return 0
-  command -v copyq >/dev/null && return 0
-  command -v flatpak >/dev/null || pkg_install flatpak
-  run flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo &&
-    run flatpak install --system -y --noninteractive flathub com.github.hluk.copyq || warn "CopyQ unavailable; clipboard history disabled"
-}
-
 # Gaming bundle: system limits Proton and newer games need, gamemode priority, Heroic, and the
 # Flatpak NVIDIA runtime so Flatpak games get the GPU.
 ensure_gaming() {
@@ -196,7 +186,6 @@ extras_stage() {
   ensure_adw_gtk3
   ensure_papirus_folders
   has_word "$TUX_BUNDLES" aur && ensure_paru
-  has_word "$TUX_EXCLUDE" copyq || ensure_clipboard
   ensure_gaming
   if has_word "$TUX_BUNDLES" flatpak && command -v flatpak >/dev/null; then
     run flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true

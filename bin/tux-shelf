@@ -3,9 +3,9 @@
 #   Drop files, folders, text, links or images on it; they stay there while you switch tags,
 #   windows or apps; drag them back out one at a time, or all at once with the "all" handle.
 #   Right-click an item: open, show in folder, copy path, remove. Middle-click / double-click opens.
-#   X11 (dwm, i3): shake the mouse left-right while dragging something and the shelf opens under
+#   X11 (dwm): shake the mouse left-right while dragging something and the shelf opens under
 #   the pointer. If the drag ends without a drop and the shelf is empty, it goes away again.
-#   Wayland (sway) has no global pointer to watch, so there it is Super+G only.
+#   Wayland (Hyprland) has no global pointer to watch, so there it is Super+G only.
 #   Files are kept by reference (nothing is copied). Text, links and image data have no file, so
 #   they are saved in ~/.cache/tux-shelf/items. The shelf is kept across restarts.
 #   One shelf per session: the first `tux-shelf` stays running (tux-autostart starts it) and later
@@ -670,7 +670,7 @@ class Shelf(Gtk.Application):
 
 
 if __name__ == "__main__":
-    GLib.set_prgname("tux-shelf")         # WM_CLASS instance: picom and i3 rules match it
+    GLib.set_prgname("tux-shelf")         # WM_CLASS instance: picom and window rules match it
     if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help", "help"):
         with open(__file__) as f:
             for line in f.readlines()[1:12]:

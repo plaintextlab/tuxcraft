@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# tux-session-apps [apply|list] — each session lists only its own apps in the app launcher.
+#   apply   (tux-autostart, every login) writes a copy of every launcher listed in
+#           data/session-apps.tsv (and ~/.config/tuxcraft/session-apps.tsv, which wins) into
+#           ~/.local/share/applications with OnlyShowIn=dwm; or OnlyShowIn=Hyprland; — rofi,
+#           fuzzel and j4-dmenu-desktop then leave it out of the other session's launcher.
+#           Made fresh each time, so package updates come through; launchers you made yourself
+#           in ~/.local/share/applications are left alone.
+#   list    what goes where
+# Only launchers are hidden: every app still runs from a terminal or a key.
+set -uo pipefail
+SHARE=${TUX_SHARE:-/usr/share/tuxcraft}
+APPS=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+MARK=X-Tuxcraft-SessionOnly
+
+rules() {
+  # The user's file first, so their line for an app is the one that counts.
+  cat "$HOME/.config/tuxcraft/session-apps.tsv" "$SHARE/data/session-apps.tsv" 2>/dev/null |
+    awk -F'\t' 'NF >= 2 && $1 !~ /^#/ && !seen[$1]++ { print $1 "\t" $2 }'
+}
+
+# dwm,hyprland -> "dwm;Hyprland;" (the names in XDG_CURRENT_DESKTOP). Older lines (i3, sway,
+# xfce: the sessions tuxcraft had before) are skipped.
+desktops() {
+  local s out=''
+  for s in ${1//,/ }; do
+    case ${s,,} in
+      dwm) out+='dwm;' ;;
+      hyprland) out+='Hyprland;' ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
+apply() {
+  local f
+  # Take out what the last run made (also launchers no longer listed).
+  for f in "$APPS"/*.desktop; do [[ -f $f ]] && grep -q "^$MARK=" "$f" && rm -f "$f"; done
+  mkdir -p "$APPS"
+  local id sessions show src d dirs
+  IFS=: read -ra dirs <<<"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  dirs+=(/var/lib/flatpak/exports/share "$HOME/.local/share/flatpak/exports/share")
+  while IFS=$'\t' read -r id sessions; do
+    show=$(desktops "$sessions")
+    [[ -n $show ]] || continue
+    [[ $show == *dwm\;*Hyprland\;* ]] && continue   # both: nothing to hide
+    [[ -e $APPS/$id ]] && continue                  # your own launcher: left alone
+    src=''
+    for d in "${dirs[@]}"; do [[ -f $d/applications/$id ]] && { src=$d/applications/$id; break; }; done
+    [[ -n $src ]] || continue
+    awk -v key="OnlyShowIn=$show" -v mark="$MARK=true" '
+      /^\[/ { grp = $0 }
+      grp == "[Desktop Entry]" && /^(OnlyShowIn|NotShowIn)=/ { next }
+      { print }
+      $0 == "[Desktop Entry]" { print key; print mark }' "$src" >"$APPS/$id"
+  done < <(rules)
+  command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null
+  return 0
+}
+
+case ${1:-apply} in
+  apply) apply ;;
+  list)  rules | while IFS=$'\t' read -r id sessions; do printf '%-40s %s\n' "$id" "$sessions"; done ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

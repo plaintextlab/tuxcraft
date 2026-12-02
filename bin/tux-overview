@@ -1,26 +1,29 @@
 #!/usr/bin/env bash
 # tux-overview [watch|switch [back]]  — workspace overview (Super+Space): a grid of every workspace
 # with a live-ish thumbnail and the apps on it. Pick one (arrows/mouse/number/typing + Enter) to go there.
-#   watch   keep the thumbnails fresh (tux-autostart runs this): i3/sway hide the windows of other
+#   watch   keep the thumbnails fresh (tux-autostart runs this): the WM hides the windows of other
 #           workspaces, so each thumbnail is the workspace as it last looked on screen. It also
 #           remembers the order workspaces were last used in (for switch).
 #   switch  Alt+Tab like Windows, for workspaces: the same grid, most recently used first. A quick
 #           Alt+Tab goes back to the last workspace; hold Alt and Tab / Shift+Tab to pick, release
 #           Alt to go there, Esc cancels. "back" (Alt+Shift+Tab) starts at the least recent one.
-# Works on i3 and dwm (ffmpeg x11grab) and sway (grim). Grid: rofi, themed like every other menu.
+# Works on dwm (ffmpeg x11grab) and Hyprland (grim). Grid: rofi, themed like every other menu.
 # dwm: a workspace is a tag; the grid shows the tags with windows on them (and the one you are on).
 set -uo pipefail
 dir="${XDG_RUNTIME_DIR:-/tmp/tux-$UID}/tux-overview"; mkdir -p "$dir"
-if [[ -n ${SWAYSOCK:-} ]]; then wm=sway msg=swaymsg
-elif [[ ${XDG_CURRENT_DESKTOP:-} == dwm ]]; then wm=dwm msg=:
-else wm=i3 msg=i3-msg; fi
+if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then wm=hyprland; else wm=dwm; fi
 SCALE=4   # thumbnails are 1/4 of the screen size
 mru=$dir/mru   # workspace names, most recently focused first
 
 # File name for a workspace name, without starting a program (it runs for every workspace).
 key() { local k=${1//[^[:alnum:]_.-]/_}; printf 'ws-%s' "$k"; }
 
-# ---- the window manager's side: i3/sway over IPC, dwm over EWMH root properties.
+# ---- the window manager's side: Hyprland over hyprctl, dwm over EWMH root properties.
+# Hyprland: monitors as "name<TAB>workspace<TAB>x<TAB>y<TAB>w<TAB>h<TAB>focused" (logical size).
+hypr_monitors() {
+  hyprctl -j monitors 2>/dev/null | jq -r '.[] | [.name, .activeWorkspace.name, .x, .y,
+    ((.width / .scale) | floor), ((.height / .scale) | floor), .focused] | @tsv'
+}
 # dwm: the monitor under the pointer ("x y w h"), the whole screen when xrandr cannot say.
 dwm_monitor() {
   local X=0 Y=0
@@ -37,19 +40,18 @@ ws_visible() {
   if [[ $wm == dwm ]]; then
     printf '%s\t%s\n' "$(dwm_current)" "$(dwm_monitor | tr ' ' '\t')"
   else
-    $msg -t get_workspaces | jq -r '.[] | select(.visible) | [.name, .rect.x, .rect.y, .rect.width, .rect.height] | @tsv'
+    hypr_monitors | cut -f2-6
   fi
 }
 ws_focused() {
   if [[ $wm == dwm ]]; then dwm_current
-  else $msg -t get_workspaces | jq -r '.[] | select(.focused) | .name'; fi
+  else hyprctl -j activeworkspace 2>/dev/null | jq -r '.name'; fi
 }
 # The screen the overview opens on: "x y width height".
 ws_geom() {
   if [[ $wm == dwm ]]; then dwm_monitor
   else
-    local out; out=$($msg -t get_workspaces | jq -r '.[] | select(.focused) | .output')
-    $msg -t get_outputs | jq -r --arg o "$out" '.[] | select(.name == $o) | .rect | "\(.x) \(.y) \(.width) \(.height)"'
+    hypr_monitors | awk -F'\t' '$7 == "true" { print $3, $4, $5, $6; exit }'
   fi
 }
 
@@ -76,27 +78,27 @@ ws_list() {
       }
       END { for (n = 1; n <= ntags; n++) if ((n in apps) || n == cur) printf "%d\t%s\n", n, apps[n] }'
   else
-    $msg -t get_tree | jq -r '
-      [.. | objects | select(.type == "workspace" and (.name | startswith("__") | not))]
-      | sort_by(.num // 9999)[]
-      | [.name, ([.. | objects | select(.pid != null or .window != null)
-                 | (.app_id // .window_properties.class // .name // "?") | split(".") | last] | unique | join(" · "))]
+    # Normal workspaces only (special ones, the scratchpad, have negative ids).
+    jq -rn --argjson ws "$(hyprctl -j workspaces 2>/dev/null || echo '[]')" \
+           --argjson cl "$(hyprctl -j clients 2>/dev/null || echo '[]')" '
+      $ws | map(select(.id > 0)) | sort_by(.id)[] | . as $w
+      | [$w.name, ([$cl[] | select(.workspace.id == $w.id) | (.class // "?") | split(".") | last] | unique | join(" · "))]
       | @tsv'
   fi
 }
 # A line for every change worth a new thumbnail (until the WM goes away).
 ws_events() {
   if [[ $wm == dwm ]]; then xprop -root -spy _NET_CURRENT_DESKTOP _NET_CLIENT_LIST _NET_ACTIVE_WINDOW 2>/dev/null
-  else $msg -t subscribe -m '["workspace","window"]' 2>/dev/null; fi
+  else tux-hypr events 2>/dev/null | grep --line-buffered -E '^(workspacev2|openwindow|closewindow|movewindowv2|activewindowv2)>>'; fi
 }
 # The focused workspace's name, every time it changes.
 ws_focus_events() {
   if [[ $wm == dwm ]]; then xprop -root -spy _NET_CURRENT_DESKTOP 2>/dev/null | awk '{ print $NF + 1; fflush() }'
-  else $msg -t subscribe -m '["workspace"]' 2>/dev/null | jq --unbuffered -r 'select(.change == "focus") | .current.name // empty'; fi
+  else tux-hypr events 2>/dev/null | sed -un 's/^workspacev2>>[^,]*,//p'; fi
 }
 go() {
   if [[ $wm == dwm ]]; then xprop -root -f _TUX_DWM_CMD 8s -set _TUX_DWM_CMD "view $1"
-  else $msg workspace "\"$1\"" >/dev/null; fi
+  else tux-hypr workspace "$1"; fi
 }
 
 # Thumbnail of every workspace that is on screen right now (one per monitor).
@@ -104,14 +106,20 @@ capture() {
   local name x y w h f
   # Not while a menu is open: the thumbnail would show the menu, not the workspace.
   [[ $wm == dwm ]] && pgrep -u "$UID" -x 'rofi|dmenu' >/dev/null && return 0
+  if [[ $wm == hyprland ]]; then
+    # Not while the grid or a menu is open (it would be in the picture).
+    pgrep -u "$UID" -x 'rofi|fuzzel' >/dev/null && return 0
+    local mon
+    while IFS=$'\t' read -r mon name _; do
+      f="$dir/$(key "$name").jpg"
+      grim -o "$mon" -s "$(awk "BEGIN{print 1/$SCALE}")" -t jpeg -q 80 "$f.tmp" 2>/dev/null && mv -f "$f.tmp" "$f"
+    done < <(hypr_monitors)
+    return 0
+  fi
   while IFS=$'\t' read -r name x y w h; do
     f="$dir/$(key "$name").jpg"
-    if [[ $msg == swaymsg ]]; then
-      grim -g "$x,$y ${w}x$h" -s "$(awk "BEGIN{print 1/$SCALE}")" -t jpeg -q 80 "$f.tmp" 2>/dev/null
-    else
-      ffmpeg -loglevel quiet -y -f x11grab -draw_mouse 0 -video_size "${w}x$h" -i "${DISPLAY:-:0}+$x,$y" \
-        -frames:v 1 -vf "scale=iw/$SCALE:-1" -q:v 4 -f image2 "$f.tmp" </dev/null
-    fi && mv -f "$f.tmp" "$f"
+    ffmpeg -loglevel quiet -y -f x11grab -draw_mouse 0 -video_size "${w}x$h" -i "${DISPLAY:-:0}+$x,$y" \
+      -frames:v 1 -vf "scale=iw/$SCALE:-1" -q:v 4 -f image2 "$f.tmp" </dev/null && mv -f "$f.tmp" "$f"
   done < <(ws_visible)
 }
 
@@ -121,7 +129,7 @@ mru_push() {
   mv -f "$mru.tmp" "$mru"
 }
 
-# Remember the order workspaces get focused in (i3/sway only know the last one).
+# Remember the order workspaces get focused in (the WM only knows the last one).
 mru_track() {
   mru_push "$(ws_focused)"
   ws_focus_events |
@@ -201,8 +209,8 @@ show() {
     for i in "${order[@]}"; do n2+=("${names[i]}"); l2+=("${labels[i]}"); i2+=("${icons[i]}"); done
     names=("${n2[@]}") labels=("${l2[@]}") icons=("${i2[@]}")
     if [[ $back == back ]]; then sel=$((n - 1)); else sel=1; fi
-    # Sway (no key state to ask), or Alt already let go (a quick tap): no grid, just go.
-    if [[ -n ${SWAYSOCK:-} ]] || ! alt_held; then go "${names[sel]}"; exit 0; fi
+    # Hyprland (no key state to ask), or Alt already let go (a quick tap): no grid, just go.
+    if [[ $wm == hyprland ]] || ! alt_held; then go "${names[sel]}"; exit 0; fi
     # Tab / Shift+Tab step through (with or without Alt: rofi starts with Alt already down, so it
     # may not know). Esc cancels.
     next='Tab,Alt+Tab' prev='ISO_Left_Tab,Shift+ISO_Left_Tab,Alt+ISO_Left_Tab,Alt+Shift+ISO_Left_Tab'
@@ -242,7 +250,7 @@ show() {
   ((tw > 480)) && tw=480; ((tw < 160)) && tw=160
 
   # See-through background, so the compositor's blur shows the desktop frosted behind the grid
-  # (picom blurs behind rofi in dwm and i3). The theme's own colour (~/.config/rofi/theme.rasi,
+  # (picom blurs behind rofi in dwm, Hyprland's layer rule in Hyprland). The theme's own colour (~/.config/rofi/theme.rasi,
   # from tux-theme) at OVERVIEW_ALPHA (hex 00-ff, default 80 = half), in the state file.
   # A click outside the grid closes it (click-to-exit).
   local bgc alpha=80 win_bg=""

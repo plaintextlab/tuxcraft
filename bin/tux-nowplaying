@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# tux-nowplaying [width]  — polybar "now playing": icon, prev/play-pause/next buttons and a
-# scrolling "Artist – Title" (default 24 characters wide). Run by polybar with tail = true.
+# tux-nowplaying [width]  — the bar's "now playing": icon, prev/play-pause/next buttons and a
+# scrolling "Artist – Title" (default 24 characters wide). Prints on every change.
 # tux-nowplaying ctl play-pause|next|previous|stop  — the same for the player shown (media keys).
 # tux-nowplaying status  — the player the bar would show, once: "player|Playing|Artist – Title"
 #   (nothing when there is none). dwm's bar (tux-dwmbar) builds its music blocks from this.
@@ -97,7 +97,7 @@ while :; do
     [[ $last != none ]] && echo '' && last=none
     i=0; sleep 1; continue
   fi
-  text=${text//%/%%}                     # '%' starts a polybar format tag
+  text=${text//%/%%}                     # "%" starts a colour tag (%{F...})
   [[ "$player|$text" != "$last" ]] && i=0 && last="$player|$text"
   if (( ${#text} > W )); then
     loop="$text$GAP"; shown="$loop$loop"; shown=${shown:i % ${#loop}:W}; ((i++))

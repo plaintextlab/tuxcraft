@@ -1,16 +1,29 @@
-# Launchers shown in one session only, when the Xfce session is installed (tux-xfce).
-# desktop-id<TAB>side    i3 = TUI app, hidden in Xfce    xfce = GUI app, hidden in i3 and sway
-# Your own additions: ~/.config/tuxcraft/session-apps.tsv (same format), then: tux-xfce apply
-# Not listed = shown in both: browser, Steam, LibreOffice, mpv, Thunar, Mousepad…
-yazi.desktop	i3
-btop.desktop	i3
-htop.desktop	i3
-nvim.desktop	i3
-micro.desktop	i3
-org.xfce.taskmanager.desktop	xfce
-xfce4-taskmanager.desktop	xfce
-pavucontrol.desktop	xfce
-org.pulseaudio.pavucontrol.desktop	xfce
-blueman-manager.desktop	xfce
-blueman-adapters.desktop	xfce
-nm-connection-editor.desktop	xfce
+# Launchers shown in one session only: dwm (X11) or hyprland (Wayland). tux-session-apps writes
+# a copy of each into ~/.local/share/applications with OnlyShowIn= at every login, so the app
+# launcher of the other session does not list it. Only launchers are hidden: everything still runs.
+# desktop-id<TAB>sessions it shows in (dwm, hyprland, or both: dwm,hyprland)
+# Your own additions: ~/.config/tuxcraft/session-apps.tsv (same format; it wins), then log in again
+# or run: tux-session-apps apply
+# Not listed = shown in both: browser, Steam, LibreOffice, mpv, Thunar, the TUI apps, ...
+# --- X11 only (dwm): compositor, X screen and window tools
+picom.desktop	dwm
+compton.desktop	dwm
+arandr.desktop	dwm
+st.desktop	dwm
+xterm.desktop	dwm
+uxterm.desktop	dwm
+debian-xterm.desktop	dwm
+debian-uxterm.desktop	dwm
+xdotool.desktop	dwm
+feh.desktop	dwm
+# --- Wayland only (Hyprland): its own helpers and Wayland tools
+hyprland-share-picker.desktop	hyprland
+hyprpicker.desktop	hyprland
+hyprsysteminfo.desktop	hyprland
+hyprland-welcome.desktop	hyprland
+hyprland-update-screen.desktop	hyprland
+hyprland-donate-screen.desktop	hyprland
+hyprpolkitagent.desktop	hyprland
+nwg-look.desktop	hyprland
+nwg-displays.desktop	hyprland
+wdisplays.desktop	hyprland

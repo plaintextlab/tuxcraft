@@ -13,7 +13,7 @@ pick() {  # pick PROMPT ITEM... : submenu into $c, with a Back entry that reopen
 
 look() {
   local e=("󰏘  Colour theme" "󰛖  Font" "󰸉  Wallpaper" "󰖔  Night light toggle")
-  [[ -z ${WAYLAND_DISPLAY:-} ]] && e+=("󰹑  Compositor on/off")   # picom: i3 and dwm
+  [[ -z ${WAYLAND_DISPLAY:-} ]] && e+=("󰹑  Compositor on/off")   # picom: dwm
   pick look "${e[@]}"
   case $c in
     *theme) tux-theme --menu ;;
@@ -21,7 +21,7 @@ look() {
     *Wallpaper) tux-wallpaper --menu ;;
     *Night*) tux-nightlight toggle ;;
     *Compositor*) if pgrep -x picom >/dev/null; then pkill -x picom
-                  elif [[ ${XDG_CURRENT_DESKTOP:-} == dwm && -f ~/.config/picom/dwm.conf ]]; then __GL_MaxFramesAllowed=1 setsid -f picom --config ~/.config/picom/dwm.conf
+                  elif [[ -f ~/.config/picom/dwm.conf ]]; then __GL_MaxFramesAllowed=1 setsid -f picom --config ~/.config/picom/dwm.conf
                   else __GL_MaxFramesAllowed=1 setsid -f picom; fi ;;
   esac
 }
@@ -42,7 +42,7 @@ devices() {
   case $c in
     *Network) $t tux-net ;;
     *Bluetooth) $t bluetui ;;
-    *Displays) if [[ -n ${WAYLAND_DISPLAY:-} ]]; then $t bash -c 'swaymsg -t get_outputs; echo; echo "Edit ~/.config/kanshi/config to persist."; read -n1'; else arandr; fi ;;
+    *Displays) if [[ -n ${WAYLAND_DISPLAY:-} ]]; then $t bash -c 'hyprctl monitors; echo; echo "To keep a setting: hl.monitor({ ... }) in ~/.config/hypr/local.d/"; read -n1'; else arandr; fi ;;
     *automount*) tux-drives --menu ;;
     *Printers) $t bash -c 'tux-printer; echo; read -rsn1 -p "Enter: open printer settings, any other key: close " k; [[ -z $k ]] && setsid -f system-config-printer' ;;
     *profile) tux-powerprofile ;;
@@ -78,20 +78,20 @@ vms() {
       local want=vm out a; [[ $c == *"Linux games"* ]] && want=linux
       if out=$(sudo -n /usr/local/bin/tux-gamevm gpu "$want" 2>&1); then
         a=$(printf '%s\n' "󰍃  Log out now" "󰜺  Later" | tux-menu "GPU switch: log out to apply") || exit 0
-        [[ $a == *"Log out"* ]] && { if [[ -n ${SWAYSOCK:-} ]]; then swaymsg exit; elif [[ ${XDG_CURRENT_DESKTOP:-} == dwm ]]; then tux-dwm cmd quit; else i3-msg exit; fi; }
+        [[ $a == *"Log out"* ]] && { if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then tux-hypr quit; else tux-dwm cmd quit; fi; }
       else notify-send -u critical "GPU switch" "$out"; fi ;;
   esac
 }
 
 settings() {
-  local auto warm
+  local auto uac
   auto="󰍁  Auto login (locked) at boot: switch on"; [[ -f /etc/tuxcraft/autologin ]] && auto="󰍁  Auto login (locked) at boot: switch off"
-  warm="󱐋  Fast app start: switch off"; grep -qs '^ENABLED=0' "$HOME/.config/tuxcraft/warm.conf" && warm="󱐋  Fast app start: switch on"
-  pick settings "󰌌  Keybindings" "󰊤  GitHub sign-in (git)" "$warm" "$auto" "󰒃  Shutdown guard list"
+  uac="󰒃  Admin rights: Allow/Deny instead of password"; tux-uac status >/dev/null 2>&1 && uac="󰒃  Admin rights: ask for the password again"
+  pick settings "󰌌  Keybindings" "󰊤  GitHub sign-in (git)" "$uac" "$auto" "󰒃  Shutdown guard list"
   case $c in
     *Keybindings) tux-keys ;;
     *GitHub*) $T bash -c 'tux-gitsetup; read -rsn1 -p "Press a key to close."' ;;
-    *"Fast app start"*) tux-warm toggle ;;
+    *"Admin rights"*) $t bash -c 'if tux-uac status >/dev/null; then tux-uac off; else tux-uac on; fi; read -rsn1 -p "Press a key to close."' ;;
     *"Auto login"*) tux-autologin --menu ;;
     *guard*) tux-guard --edit ;;
   esac
@@ -107,7 +107,7 @@ c=$(printf '%s\n' \
   "󰖩  Network & devices    Wi-Fi · Bluetooth · displays · drives · printers · power profile" \
   "󰚰  Updates & backups    sysup · update tuxcraft · snapshots · backup" \
   "󰪫  Virtual machines     Ubuntu test VM$([[ -f /etc/tuxcraft/gamevm.conf ]] && echo ' · gaming VM')" \
-  "󰒓  Settings             keybindings · GitHub · auto login · fast app start · shutdown guard" \
+  "󰒓  Settings             keybindings · GitHub · admin prompt · auto login · shutdown guard" \
   "󰋼  System info" \
   "󰐥  Power menu" | tux-menu system) || exit 0
 case $c in

@@ -141,39 +141,25 @@ set_size() {
 # Side by side, centred together: the preview image on the left (floating, scaled to the screen
 # height) and the menu on its right, so the menu never covers it.
 menu() {
-  local img=$SHARE/assets/font-previews/all.png viewer='' pid='' msg='' crit=''
+  local img=$SHARE/assets/font-previews/all.png pid=''
   local -a margs=()
-  if [[ -n ${SWAYSOCK:-} ]]; then msg=swaymsg; elif [[ -n ${DISPLAY:-} ]] && pgrep -x i3 >/dev/null; then msg=i3-msg; fi
-  if [[ -f $img && -n $msg ]]; then
-    local x y w h gap=24 menu_w=760 iw ih ix rect
-    rect=$($msg -t get_workspaces | jq -r '.[] | select(.focused) | .rect | "\(.x) \(.y) \(.width) \(.height)"')
-    read -r x y w h <<<"${rect:-0 0 1920 1080}"
+  # Hyprland: the previews (floating imv) left of the menu. dwm: the menu alone.
+  if [[ -f $img && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v imv >/dev/null; then
+    local x y w h gap=24 menu_w=760 iw ih ix iy addr='' n=0
+    read -r x y w h < <(hyprctl -j monitors | jq -r '.[] | select(.focused) | "\(.x) \(.y) \((.width / .scale) | floor) \((.height / .scale) | floor)"')
+    w=${w:-1920} h=${h:-1080}
     # 1000x1936 image: as tall as the screen allows, and never wider than what is left of the menu.
     ih=$(( h - 2 * gap )); iw=$(( ih * 1000 / 1936 ))
     (( iw > w - menu_w - 3 * gap )) && { iw=$(( w - menu_w - 3 * gap )); ih=$(( iw * 1936 / 1000 )); }
-    ix=$(( x + (w - iw - gap - menu_w) / 2 ))
-    if [[ $msg == i3-msg ]] && command -v feh >/dev/null; then
-      viewer=feh crit='[class="^tux-fontpreview$"]'
-      feh --class tux-fontpreview --title "Font previews" -x --scale-down -g "${iw}x${ih}+${ix}+$(( y + (h - ih) / 2 ))" "$img" >/dev/null 2>&1 &
-      pid=$!
-    elif command -v imv >/dev/null; then
-      viewer=imv crit='[app_id="^imv$"]'; [[ $msg == i3-msg ]] && crit='[class="^imv$"]'
-      imv -s shrink "$img" >/dev/null 2>&1 & pid=$!
-    fi
-    if [[ -n $viewer ]]; then
-      local n=0
-      until $msg -t get_tree | grep -e '"tux-fontpreview"' -e '"imv"' -e "\"pid\":$pid," >/dev/null; do
-        sleep 0.1; (( ++n > 30 )) && break
-      done
-      $msg -q "$crit floating enable, border none, resize set $iw $ih, move position $ix $(( y + (h - ih) / 2 ))" >/dev/null 2>&1
-      # The menu: same size and height, just right of the image.
-      local mx=$(( ix + iw + gap ))
-      if [[ $msg == i3-msg ]]; then
-        margs=(-location 1 -xoffset "$mx" -yoffset "$(( y + (h - ih) / 2 ))"
-               -theme-str "window { width: ${menu_w}px; height: ${ih}px; } listview { lines: 12; }")
-      else
-        margs=(--anchor top-left --x-margin "$mx" --y-margin "$(( y + (h - ih) / 2 ))" --width 60 --lines 12)
-      fi
+    ix=$(( x + (w - iw - gap - menu_w) / 2 )) iy=$(( y + (h - ih) / 2 ))
+    imv -s shrink "$img" >/dev/null 2>&1 & pid=$!
+    until addr=$(hyprctl -j clients | jq -r --argjson p "$pid" '.[] | select(.pid == $p) | .address' | head -n1) && [[ -n $addr ]]; do
+      sleep 0.1; (( ++n > 30 )) && break
+    done
+    if [[ -n $addr ]]; then
+      tux-hypr dispatch "hl.dsp.window.resize({ window = \"address:$addr\", x = $iw, y = $ih })"
+      tux-hypr dispatch "hl.dsp.window.move({ window = \"address:$addr\", x = $ix, y = $iy })"
+      margs=(--anchor top-left --x-margin "$(( ix + iw + gap - x ))" --y-margin "$(( iy - y ))" --width 60 --lines 12)
     fi
   fi
   local pick FONT_SIZE=11

@@ -15,10 +15,10 @@ xbps-fetch -o t https://plaintextlab.org/tuxcraft && sh t         # Void
 Already set up? Update with `tux-update` (or `curl -fsSL https://plaintextlab.org/tuxcraft | sh -s -- --update`).
 Which ISO to boot and more: [Quick start](#quick-start).
 
-![tuxcraft on i3: fastfetch, yazi and btop in the kanagawa theme](assets/screenshots/desktop.webp)
+![tuxcraft: fastfetch, yazi and btop in the kanagawa theme](assets/screenshots/desktop.webp)
 
 One script from a live ISO to a complete, themed, keyboard-driven Linux desktop —
-**i3 (X11) or sway (Wayland)** on **Arch, Debian or Void**, with btrfs snapshots that
+**dwm (X11) and Hyprland (Wayland)** on **Arch, Debian or Void**, with btrfs snapshots that
 make a bad update a two-minute fix instead of a reinstall.
 
 It asks a handful of questions, then does everything else: partitioning, base system,
@@ -154,7 +154,7 @@ command there: tuxcraft detects that it is not on a live ISO and only sets up th
    encrypted disk spares you a second prompt. Snapshots and rollback work the same.
 4. Computer name, user, password, timezone, keyboard. The timezone is **not** looked up online
    unless you say yes (that sends your IP address to ipapi.co).
-5. **Desktop**: **i3 and dwm** (default; the login screen starts i3 until you pick dwm), **X11 + i3**, **Wayland + sway**, **X11 + Xfce**, or **i3 and Xfce** — same theme and fonts in every one ([Xfce](#xfce-next-to-or-instead-of-i3), [dwm](#dwm-next-to-i3))
+5. **Desktop**: **dwm and Hyprland** (default; the login screen starts dwm until you pick Hyprland with F3), **X11 + dwm**, or **Wayland + Hyprland** — same keys, theme and fonts in both ([dwm](#dwm), [Hyprland](#hyprland))
 6. **NVIDIA proprietary driver?** (only asked when an NVIDIA GPU is detected; Intel/AMD just work)
 7. **Colour scheme** — Gruvbox, Everforest, Catppuccin Mocha/Latte, Nord, Tokyo Night, Rosé Pine, Kanagawa, Dracula, Motif
 8. **Font** (previews below) and size
@@ -189,17 +189,17 @@ lines keep its built-in font) and the GRUB menu, which gets the same font as a G
 
 ## What you get
 
-| Area | X11 session | Wayland session |
+| Area | dwm (X11) | Hyprland (Wayland) |
 |---|---|---|
-| Window manager | i3 | sway |
-| Bar | polybar | waybar |
-| Launcher / menus | rofi | fuzzel |
-| Compositor | picom: Hyprland-style animations (springy open, gliding tiles, workspace crossfade) at the monitor's refresh rate, blurred background behind terminals and menus | built in (no blur: sway cannot) |
-| Lock / idle | i3lock + xss-lock (xtrlock: see-through) | swaylock + swayidle |
+| Window manager | dwm (BreadOnPenguins' build) | Hyprland 0.55+ (Lua config) |
+| Bar | dwm's bar + dwmblocks | waybar |
+| Launcher / menus | rofi | fuzzel (rofi for the overview grid) |
+| Compositor | picom: springy open, gliding tiles, workspace crossfade at the monitor's refresh rate, blurred background behind terminals and menus | built in: animations, rounded corners, blur |
+| Lock / idle | i3lock + xss-lock (xtrlock: see-through) | hyprlock + hypridle |
 | Wallpaper | feh | swaybg |
 | Clipboard history | tux-clip: BreadOnPenguins' text + image history (rofi: wrapped, cut-short texts and image thumbnails) | cliphist |
 | Screenshots / recording | maim, ffmpeg | grim, slurp, wf-recorder |
-| Monitors | autorandr / arandr | kanshi |
+| Monitors | autorandr / arandr | Hyprland (`hl.monitor` in `~/.config/hypr/local.d/`) |
 
 Shared by both: **kitty** (via `tux-term`), dunst, PipeWire, NetworkManager, polkit agent, gnome-keyring,
 udiskie, gammastep (night light), xdg portals, Papirus icons, adw-gtk3, Thunar and Mousepad, **Lutris**
@@ -262,34 +262,6 @@ Everything else: press **Space** and wait, a menu of every command appears.
 **Mouse cursor:** coloured like the scheme (Catppuccin cursors in the shade closest to the accent,
 picked and downloaded by `tux-theme`); `CURSOR=Adwaita` in the state file keeps the plain one.
 
-**Fast app start (`tux-warm`):** the browser, the terminal and the file manager open faster. Every
-10 minutes their programs, libraries and app folders, plus what every desktop app loads (the
-graphics driver, font and icon caches), are read into the page cache at idle disk priority. The
-terminal's and Thunar's light server modes also stay running (`alacritty --daemon`, a hidden kitty
-instance, `thunar --daemon`), so a new window appears at once. Time to the first window, cold vs. warm
-(SATA SSD, software-rendered X, so GPU apps are slower than usual):
-
-| App | cold | warmed | from its server mode |
-|---|---|---|---|
-| Alacritty | ~540 ms | ~190 ms | ~85 ms |
-| Thunar | ~810 ms | ~520 ms | ~90 ms |
-| Firefox | ~1.7 s | ~1.25 s | – |
-| kitty | – | ~770 ms | ~60 ms |
-
-It never makes memory tight. Warmed files are ordinary page cache, which the kernel hands to any
-program that needs RAM. Nothing is locked (no `mlock`, no RAM disk), and the total is capped at 10%
-of RAM. Server modes run only with 8 GB of RAM or more. Warming pauses, and idle server modes stop,
-while MemAvailable is under 25% of RAM (or 2 GB), memory pressure is above 0.5%, or a big program or
-game runs (Steam, gamescope, the gaming VM, DaVinci Resolve, Blender, Wine/Proton, OBS, Kdenlive).
-They come back 2 minutes after that ends. A server mode holding one of your windows is never closed
-under you. Which apps, the limits and the big-program list: `~/.config/tuxcraft/warm.conf`
-(`tux-warm --edit`; written on first start, never overwritten). `tux-warm status` shows what is
-warm and how much of it is in RAM.
-
-**Off switch:** system menu (Super+Escape) → Settings → *Fast app start: switch off*, or `tux-warm off`.
-It stays off after the next login; `tux-warm on` turns it back on. Idle server modes close at once;
-one that still holds a terminal or Thunar window closes with that window.
-
 **Files:** Thunar, yazi in the terminal. Thunar's right-click menu adds:
 - **Open Terminal Here**.
 - **Utilities**. On a folder (or the empty area of one):
@@ -334,9 +306,9 @@ in less, fitted to the window: the wheel scrolls, a plain drag selects text, `q`
 
 ## One theme, everywhere
 
-`tux-theme` renders a single palette into i3/sway, polybar/waybar, rofi/fuzzel, dunst, kitty, Alacritty, rmpc, cava,
+`tux-theme` renders a single palette into dwm/Hyprland, dwmblocks/waybar, rofi/fuzzel, dunst, kitty, Alacritty, rmpc, cava,
 GTK 3 (adw-gtk3), GTK 4/libadwaita, **Qt 5/6 (qt5ct/qt6ct, Fusion + the same palette, so Qt and
-GTK apps match)**, btop, micro, starship, fzf, zathura, swaylock, the wallpaper, the login screen
+GTK apps match)**, btop, micro, starship, fzf, zathura, hyprlock, the wallpaper, the login screen
 and the TTY. Switch with **Super+Ctrl+T** or `tux-theme set nord`.
 
 **Wallpapers per theme:** `~/Pictures/Wallpapers/<theme>/` (gruvbox, nord, …) holds four photos
@@ -399,65 +371,90 @@ dead SSD — that is what `tux-backup` is for.
    `tux-snap rollback <n>` and reboot.
 3. Later: `tux-snap clean` removes the broken root that was set aside.
 
-## Xfce, next to or instead of i3
+## dwm
 
-The installer's **Desktop** question offers i3 and dwm (default), i3, sway, **Xfce**, or **i3 and Xfce**;
-only what you pick is installed. To add Xfce to an i3 system later: `tux-xfce install`. Then log
-out, press **F3** on the login screen and pick **tuxcraft (Xfce)** (the stock "Xfce Session"
-entry works too, but without tuxcraft's environment).
-
-- **Same look:** Xfce gets the values tux-theme gives i3 (GTK theme, icons, cursor, UI and
-  monospace font, antialiasing), the same wallpaper, kitty, dunst, Qt and Firefox theming.
-  Changing the theme, font or wallpaper in either session changes both. Window borders use
-  xfwm4's Default theme, which takes its colours from the GTK theme.
-- **Only Xfce's core** is installed (session, xfwm4, panel, desktop, settings, task
-  manager, pavucontrol, blueman). Thunar, kitty, dunst, tux-lock and tux-battery serve both
-  sessions, so nothing runs twice.
-- **With both installed, each lists its own utilities:** i3 shows the TUI ones (yazi, btop,
-  nvim…), Xfce the GUI ones (task manager, pavucontrol, blueman, network editor…). Everything
-  else shows in both, Thunar and Mousepad included, and opens the same files the same way. The
-  list: `data/session-apps.tsv`; your own additions in `~/.config/tuxcraft/session-apps.tsv`.
-  Only launchers are hidden: every app still runs, and i3's keys are unchanged.
-- **Removing it:** from i3 (not from inside Xfce), run `tux-xfce remove`. It removes the Xfce
-  packages, its login entry and the split launchers, and moves `~/.config/xfce4` to
-  `~/.local/state/tuxcraft/xfce-backup-<date>/`. i3 is not touched. When Xfce is the only
-  desktop, re-run the installer with "i3 and Xfce" first.
-
-## dwm, next to i3
-
-**i3 and dwm** in the installer's Desktop question (the default), or `tux-dwm install` on an i3 system later,
-adds a dwm session: **F3** on the login screen → **tuxcraft (dwm)**; the login screen remembers each user's last pick. It is
+**dwm and Hyprland** in the installer's Desktop question (the default) or **X11 + dwm**, or
+`tux-dwm install` later on a Hyprland-only system: **F3** on the login screen → **tuxcraft (dwm)**;
+the login screen remembers each user's last pick. It is
 [BreadOnPenguins' dwm build](https://github.com/BreadOnPenguins/dwm) and her look (20 px gaps,
 1 px borders, a flat bar with the tag numbers, empty tags hidden, picom with square corners, blur
-and see-through unfocused windows), with **the same keys as i3**. The menus are rofi, as on i3
+and see-through unfocused windows), with **the same keys as Hyprland**. The menus are rofi
 (app icons, the Super+Space thumbnails of every tag, images in the clipboard history); her dmenu
 is the fallback when rofi is missing.
 
 - **Built from source**, as dwm always is: `src/dwm` and `src/dmenu` are her builds (MIT, like
   dwm), `src/dwmblocks` is torrinfail's dwmblocks (ISC), with tuxcraft's changes marked `tuxcraft` in the code. They are compiled into
   `/usr/local/bin` at install, and again by `tux-update` when the sources change.
-- **Same keys:** dwm's `config.h` was written from `~/.config/tuxcraft/wm/common.conf` and the i3
-  config, so Super+K lists them for both. Where dwm has no i3 equivalent, tuxcraft's dwm
-  changes add one: pressing Super+N again goes back to the last tag, Super+Tab goes to the
-  next tag that has windows, Super+R is a resize mode, Super+-/Super+Shift+- is a scratchpad,
-  and Super+Alt+Space floats every window. dwm tiles in a master/stack layout instead of i3's
-  manual splits. Super+Shift+H / V pick side-by-side or top/bottom, Super+S / W / X give the
-  deck, one-at-a-time and toggle-split layouts. Super+Space lists the tags and their windows
-  instead of showing thumbnails.
+- **Keys:** Super+K lists them (from `~/.config/tuxcraft/wm/dwm-keys`). tuxcraft's dwm changes
+  add: pressing Super+N again goes back to the last tag, Super+Tab goes to the next tag that has
+  windows, Super+R is a resize mode, Super+-/Super+Shift+- is a scratchpad, and Super+Alt+Space
+  floats every window. dwm tiles in a master/stack layout: Super+Shift+H / V pick side-by-side
+  or top/bottom, Super+S / W / X give the deck, one-at-a-time and toggle-split layouts.
 - **Same theme:** `tux-theme` and `tux-font` write dwm's and dmenu's colours and font into
   `~/.Xresources` and restart dwm in place. Windows keep their tags.
 - **Bar:** dwm's own bar on the left; on the right **dwmblocks**, as in her setup
   ([torrinfail's](https://github.com/torrinfail/dwmblocks), with click support, `src/dwmblocks`).
   Its blocks are `tux-dwmbar` (music with previous / play-pause / next buttons, CPU, memory, GPU, updates, Bluetooth, volume, network,
-  battery, power profile, recording, clock), with polybar's clicks.
-- **picom:** dwm uses `~/.config/picom/dwm.conf`; i3 keeps `picom.conf`. The tuxcraft picom
-  config from before dwm was added is kept in `~/.config/picom/backup/picom.conf`.
+  battery, power profile, recording, clock). Volume, battery, GPU and power profile come from
+  `~/.config/tuxcraft/bar/`, which waybar uses too.
+- **picom:** `~/.config/picom/dwm.conf`.
 - **Your own config:** copy `/usr/share/tuxcraft/src/dwm/config.def.h` to
   `~/.config/tuxcraft/dwm/config.h`, edit it, then run `tux-dwm build`. Updates keep using
   yours.
-- **Not in dwm:** no system tray (udiskie runs without its icon), no workspace
-  thumbnails, and no "recent programs" list (it follows i3's window events).
-- **Removing it:** `tux-dwm remove` (from i3 or a TTY). i3 is not touched.
+- **Not in dwm:** no system tray (udiskie runs without its icon).
+- **Removing it:** `tux-dwm remove` (from Hyprland or a TTY). Hyprland is not touched.
+
+## Hyprland
+
+**dwm and Hyprland** (the default) or **Wayland + Hyprland** in the installer's Desktop question:
+**F3** on the login screen → **tuxcraft (Hyprland)**. Hyprland 0.55 or newer, configured in Lua.
+
+- **Where it comes from:** Arch: its own repos. Debian 13: `trixie-backports` (the installer adds
+  that source; only Hyprland, hyprlock, hypridle and the portal are taken from it). Void: Hyprland
+  is not in Void's repos, so the installer adds the [blackhole-vl](https://github.com/Event-Horizon-VL/blackhole-vl)
+  repository (`/etc/xbps.d/20-tuxcraft-hyprland.conf`), the one Hyprland's own wiki points to.
+- **Config:** `~/.config/hypr/hyprland.lua` (tuxcraft's; an update replaces it, your old one is
+  kept in `~/.local/state/tuxcraft/backup-<date>/`), `theme.lua` (from `tux-theme`), `input.lua`
+  (keyboard layout). **Your own settings** go in `~/.config/hypr/local.d/*.lua`: never
+  overwritten, loaded last so they win (monitors: `hl.monitor({ output = "DP-1", mode = "2560x1440@144" })`).
+  Hyprland reloads the config by itself when a file changes; Super+Shift+R does it by hand.
+- **Same keys as dwm**, with Hyprland's own layouts: dwindle by default (Super+Shift+H / V:
+  the next window opens right of / below this one, Super+X flips the split, Super+W maximises),
+  master or scrolling from the layout menu (Super+Ctrl+L). Super+Ctrl+Shift+arrows resize.
+  Super+Shift+S pins a window on every workspace. 4-finger swipes change workspace.
+- **Helpers:** `tux-hypr` (dispatch, window switcher, layout menu, float-all, pin, quit) is to
+  Hyprland what `tux-dwm` is to dwm. Bar: waybar; lock: hyprlock (themed); idle lock and
+  screen-off: hypridle, paused while media plays (`tux-awake`).
+
+## Each session lists its own apps
+
+Apps that only make sense in one session do not show up in the other's launcher: X11 tools
+(picom, arandr, st, xterm, feh…) only in dwm, Hyprland's own helpers and Wayland tools
+(hyprpicker, the share picker, nwg-displays…) only in Hyprland. At every login
+`tux-session-apps` writes a copy of each listed launcher into `~/.local/share/applications`
+with `OnlyShowIn=`, which rofi, fuzzel and j4-dmenu-desktop follow. The list:
+`data/session-apps.tsv`; your own additions (they win) in `~/.config/tuxcraft/session-apps.tsv`,
+one `name.desktop<TAB>dwm` or `name.desktop<TAB>hyprland` per line. Only launchers are hidden:
+every app still runs from a terminal or a key. `tux-session-apps list` shows what goes where.
+
+## Admin rights without the password (`tux-uac`)
+
+Like Windows' UAC prompt: with `tux-uac on` (or System menu → Settings → *Admin rights*),
+`sudo`, `pkexec` and the desktop's admin dialogs ask **Allow / Deny** instead of your password.
+On the desktop it is the themed menu (fuzzel in Hyprland, rofi in dwm) with the command that
+wants the rights; in a text console it asks `Allow? [y/N]`. Deny, Esc or no answer in 60 s
+refuses. An SSH login, and anything that cannot show the question, gets the password prompt as
+before; so does a prompt that fails to open, so it never locks you out. The login screen, the
+lock screen and `su` keep the password. Only members of the wheel group (admins) get it.
+`tux-uac off` brings the password back; `tux-uac status` says which is on. Every answer is
+logged (`journalctl -t tux-uac`).
+
+How it works: four lines at the top of the auth part of `/etc/pam.d/sudo`, `sudo-i` and
+`polkit-1` (between `# tuxcraft-uac begin` and `end`; `tux-update` puts them back if a package
+update replaced the file). **Know this:** any program you run can trigger the question, and in
+dwm (X11) a program could click Allow by itself; Hyprland does not let one app press keys in
+another. Windows draws its prompt on a separate secure desktop; Linux has no such thing, so this
+is about as safe as sudo without a password.
 
 ## Keys (Super = Windows key)
 
@@ -472,16 +469,15 @@ is the fallback when rofi is missing.
 | Super+V | clipboard history | Print / Super+Print | screenshot / capture menu (Super+Shift+Print: start / stop recording) |
 | Super+Ctrl+T / F / W | theme / font / wallpaper | Super+Ctrl+N / B / A / M | network / bluetooth / audio / btop |
 | Super+Shift+L | power menu | Super+L | lock |
-| Super+Alt+L | lock keys only: screen stays visible (xtrlock, i3; sway uses the normal lock) | Super+. | emoji picker (types it, and copies it) |
+| Super+Alt+L | lock keys only: screen stays visible (xtrlock, dwm; Hyprland uses the normal lock) | Super+. | emoji picker (types it, and copies it) |
 | Super+1..0 | workspaces | Super+Shift+1..0 | move window |
 | Super+O | window switcher | Super+Tab / Shift+Tab | next / previous workspace |
 | Super+F | fullscreen | Super+Shift+Space | float / tile |
 | Super+T | notes | Super+A | web apps |
 | Super+Z | **recent files** (films, music, documents, pictures …; pick one to reopen it) | Super+Shift+Z | **recent programs** (pick one to start it again) |
 | Super+G | **drag shelf**: park files, text, links and images, drag them out later (X11: shake the mouse while dragging to open it; in yazi, `b` puts the selected files on it) | | |
-| Super+Alt+Tab / +Shift | next / previous window in this workspace | Alt+Tab (hold Alt) | **workspace switcher**, most recent first (tap: last workspace) |
+| Super+Alt+Tab / +Shift | next / previous window in this workspace | Alt+Tab | back to the last workspace |
 | Super+F1 … F11 | brightness (+ monitor contrast) 0% … 100% | Super+Alt+Up / Down | brightness; below 0% dims to −80% |
-| Super + drag a window to the right / left screen edge | move it to the next / previous workspace and go there | Bar: tile / float icon | this workspace: float every window, click again: tile them all |
 | Touchpad: 4 fingers left / right | next / previous workspace (the workspace follows your fingers, as on GNOME and macOS; in dwm it slides along live while you drag, and goes back if you let go before a third) | Touchpad: 4 fingers up | workspace overview |
 | Super + drag a tiled window (dwm) | move it to another place in the tiling: it takes the place of the window under the pointer, nothing floats | Super+Shift + drag (dwm) | float the window and move it freely |
 | Super + two-finger drag (touchpad, dwm) | resize, as Super + right drag: the split follows the fingers, a floating window grows from its corner | | |
@@ -495,25 +491,25 @@ is the fallback when rofi is missing.
 | `tux-snap` | list / create / diff / restore a file / rollback / clean |
 | `tux-backup [mountpoint]` | backup to an external drive |
 | `tux-watch CMD` | start a big program (`tux-watch steam`) with everything it prints shown live in a terminal window: errors in red, warnings in yellow, and how it ended (exit code or crash signal). The program runs on its own, so close the window any time and it keeps running. Saved under `~/.local/state/tuxcraft/watch` (last 20); `tux-watch --last` shows the newest again, `--here` watches in the current terminal |
-| `tux-display [mirror\|extend\|tv\|laptop\|audio\|status]` | external screens on i3: a TV or monitor plugged in is mirrored by itself (started at login; `EXTERNAL_DISPLAY=extend` or `tv` in `~/.config/tuxcraft/state` picks another default), unplugging goes back to the laptop panel. If the TV lacks the laptop's resolution, the picture is scaled to fill it. Sound follows: the TV's HDMI sound becomes the output (playing streams move along) and the previous output comes back when it is unplugged; `EXTERNAL_AUDIO=off` leaves sound alone, `tux-display audio [on\|off]` switches now. Watches X's RandR events (`xev`), or asks X every 2 s without it |
+| `tux-display [mirror\|extend\|tv\|laptop\|audio\|status]` | external screens in dwm: a TV or monitor plugged in is mirrored by itself (started at login; `EXTERNAL_DISPLAY=extend` or `tv` in `~/.config/tuxcraft/state` picks another default), unplugging goes back to the laptop panel. If the TV lacks the laptop's resolution, the picture is scaled to fill it. Sound follows: the TV's HDMI sound becomes the output (playing streams move along) and the previous output comes back when it is unplugged; `EXTERNAL_AUDIO=off` leaves sound alone, `tux-display audio [on\|off]` switches now. Watches X's RandR events (`xev`), or asks X every 2 s without it |
 | `tux-recent files\|apps` | menus behind Super+Z / Super+Shift+Z. Files come from the list GTK apps keep (`~/.local/share/recently-used.xbel`: Thunar, LibreOffice, Mousepad, file dialogs, browser downloads) plus what mpv plays; programs are recorded by `tux-recent watch` (started at login) whenever a window opens, for every app with a launcher |
 | `tux-autologin [on\|off\|status]` | log in by itself at boot behind the lock screen, so the desktop and its autostart apps load while you type your password (System menu → Settings → Auto login). Uses greetd's one-time `[initial_session]`; after a logout the normal login screen is back. If the lock does not appear the session ends. The keyring asks for your password once, the first time an app needs it. Refuses on an unencrypted disk unless you add `--anyway` (the menu asks) |
 | `tux-drives [list\|on\|off NAME\|space]` | `space`: used/free bar per drive. Otherwise: choose which drives mount by themselves (System menu → Network & devices → Drives): internal ones go in `/etc/fstab` with `nofail` and mount at boot under `/media/<label>`; external ones are mounted by udiskie when plugged in, unless you switch them off |
 | `tux-phone [watch\|mount]` | Android phones (File transfer mode, MTP) mount by themselves when plugged in and show in Thunar's side pane; `tux-phone watch` is started at login, `mount` mounts the ones plugged in now. Unlock the phone the first time it asks |
 | `tux-theme`, `tux-font`, `tux-wallpaper` | look & feel |
-| `tux-xfce install` / `remove` | add Xfce next to i3 later, or take it out again ([Xfce](#xfce-next-to-or-instead-of-i3)) |
-| `tux-dwm install` / `build` / `remove` | add the dwm session, rebuild it after editing its config, or take it out ([dwm](#dwm-next-to-i3)) |
+| `tux-dwm install` / `build` / `remove` | add the dwm session, rebuild it after editing its config, or take it out ([dwm](#dwm)) |
+| `tux-hypr dispatch\|windows\|layout\|floatall\|pin\|quit\|reload` | the Hyprland session's helper ([Hyprland](#hyprland)) |
+| `tux-uac on\|off\|status` | Allow / Deny instead of the password for admin rights ([tux-uac](#admin-rights-without-the-password-tux-uac)) |
+| `tux-session-apps apply\|list` | which launchers show in which session ([Each session lists its own apps](#each-session-lists-its-own-apps)) |
 | `tux-gitsetup` | sign in to GitHub once (browser + one-time code, also in the System menu): every repo then clones, pulls and pushes without a password; also sets your commit name and email (offers GitHub's private no-reply address). `status`, `logout` |
 | `tux-pkg install/remove/search/list` | one package command everywhere (`ii`, `rr`, `ss` aliases): host repo first, then Flathub, vendor repos (`data/vendor-repos.tsv`), Arch/Debian/Fedora repos and the AUR in distrobox "boxes"; `sysup` updates the boxes |
 | `tux-firewall [status\|on\|off\|allow\|deny]` | nftables firewall: incoming connections blocked except the ports you open to the LAN (`tux-firewall allow 8188/tcp`); SSH is open by default. Never touches libvirt/docker rules |
 | `tux-gamevm` | Windows gaming VM with GPU passthrough, single-GPU (desktop) or hybrid (laptop); see below. Appears in System menu → Virtual machines once created |
 | `tux-ubuntuvm` | a throwaway Ubuntu VM for experiments: reset to a fresh install in seconds, snapshots, delete; see below. System menu → Virtual machines |
 | `tux-guard --list` / `--edit` | what would block a shutdown right now / edit the watch list |
-| `tux-warm status` / `off` / `on` / `--edit` | fast app start: what is kept warm, switch it off/on, choose the apps |
-| `tux-winslot [--debug]` | keeps DaVinci Resolve in its workspace and tiling slot when the Cinema Viewer (Ctrl+F) hides and re-shows its window; restarts itself after `tux-update`. Log: `~/.local/state/tuxcraft/winslot.log`. For a big preview that never touches i3: Super+F (i3 fullscreen) plus Resolve's Enhanced Viewer (*Workspace ▸ Viewer Mode*) |
-| `tux-gestures status` / `restart` | 4-finger touchpad swipes on i3 and dwm (started at login when there is a touchpad): left / right = next / previous workspace, up = overview. Reads `libinput debug-events` (input group) and presses Super+Tab / Super+Shift+Tab / Super+Space, so 2- and 3-finger gestures are untouched. dwm does left / right itself when it was built with libinput's headers (`tux-dwm build`; the dwm packages bring them): the workspaces then follow the fingers live. `GESTURES=off`, `GESTURE_FINGERS=3` or `GESTURE_MIN=` (distance, default 150) in `~/.config/tuxcraft/state`; dwm's own finger count is `SWIPEFINGERS` in its `config.h` |
-| `tux-hotcorner` | hot corner like GNOME's on i3 and dwm (started at login): rest the mouse in the top-left corner for half a second and the workspace overview opens (the Super+Space grid); rest it there again to close it. Once per visit, not while a mouse button is held or a fullscreen window has focus. `HOT_CORNER=0` in `~/.config/tuxcraft/state` turns it off |
-| `tux-dwt status` / `restart` | touchpad off while typing (i3), back 600 ms after the last key; `DWT_MS=` in `~/.config/tuxcraft/state` changes the delay, `0` turns it off |
+| `tux-gestures status` / `restart` | 4-finger touchpad swipes in dwm (Hyprland swipes by itself) (started at login when there is a touchpad): left / right = next / previous workspace, up = overview. Reads `libinput debug-events` (input group) and presses Super+Tab / Super+Shift+Tab / Super+Space, so 2- and 3-finger gestures are untouched. dwm does left / right itself when it was built with libinput's headers (`tux-dwm build`; the dwm packages bring them): the workspaces then follow the fingers live. `GESTURES=off`, `GESTURE_FINGERS=3` or `GESTURE_MIN=` (distance, default 150) in `~/.config/tuxcraft/state`; dwm's own finger count is `SWIPEFINGERS` in its `config.h` |
+| `tux-hotcorner` | hot corner like GNOME's in dwm (started at login): rest the mouse in the top-left corner for half a second and the workspace overview opens (the Super+Space grid); rest it there again to close it. Once per visit, not while a mouse button is held or a fullscreen window has focus. `HOT_CORNER=0` in `~/.config/tuxcraft/state` turns it off |
+| `tux-dwt status` / `restart` | touchpad off while typing (dwm), back 600 ms after the last key; `DWT_MS=` in `~/.config/tuxcraft/state` changes the delay, `0` turns it off |
 | `tux-awake status` / `restart` | no screen lock or blanking while something plays (a video in the browser, mpv, VLC, music), on battery too: a media player says it is playing (MPRIS) or a program sends sound that is not paused. Started at login; a screen you lock yourself still goes dark. `AWAKE_MEDIA=off` in `~/.config/tuxcraft/state` turns it off. Log: `~/.local/state/tuxcraft/awake.log` |
 | `tux-battery status` / `restart` | laptops: a notification when the charger comes out (charge and time left) and again when it goes back in; unplugged switches the power profile to power-saver, plugged in brings the previous one back (unless you picked another meanwhile). `BATTERY_SAVER=off` in the state file keeps the profile as it is |
 | `tux-control [look\|sound\|devices\|updates\|vms\|settings]` | the system menu (Super+Escape) from a terminal, or one of its groups directly. The top level has eight groups; each line lists what is inside, so typing e.g. `font` still finds it, and every group has a *Back* entry |
@@ -651,7 +647,7 @@ Windows 11, set to the Linux screen's mode, e.g. 1080p @ 165 Hz). LTSC media nee
 
 ## Your own changes
 
-- `~/.config/i3/local.d/*.conf`, `~/.config/sway/local.d/*.conf` — your WM tweaks, never overwritten
+- `~/.config/hypr/local.d/*.lua` — your Hyprland tweaks, never overwritten; dwm: `~/.config/tuxcraft/dwm/config.h`
 - `~/.bashrc.local` — your shell additions
 - `~/.config/tuxcraft/power-guard.conf` — apps and tasks the shutdown guard watches, never overwritten
 - `~/.config/tuxcraft/warm.conf` — fast app start: which apps, memory limits, the big-program list
@@ -671,7 +667,7 @@ Windows 11, set to the Linux screen's mode, e.g. 1080p @ 165 Hz). LTSC media nee
 ## Testing in a VM
 
 **CI** (`.github/workflows/ci.yml`) builds the ISO and installs from it in QEMU/KVM on every push to
-`main`: Arch, Debian and Void, each with i3 and with sway, encrypted and not, one BIOS install
+`main`: Arch, Debian and Void, each with dwm and with Hyprland, encrypted and not, one BIOS install
 and one dual-boot (free space) install. The installed system boots, runs `tests/vm-check.sh` and
 the job fails on any FAIL. Locally the same: `tests/ci-vm.sh out/tuxcraft-*.iso debian --luks`.
 
@@ -680,8 +676,8 @@ By hand, with the distros' own ISOs:
 Before trusting it on a real disk, run a throwaway install in QEMU from your checkout:
 
 ```sh
-tests/vm-test.sh arch                          # UEFI, i3
-tests/vm-test.sh debian --bios --session sway
+tests/vm-test.sh arch                          # UEFI, dwm
+tests/vm-test.sh debian --bios --session hyprland
 tests/vm-test.sh void --theme nord --font dos
 ```
 

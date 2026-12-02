@@ -5,13 +5,14 @@
 #   headset, normal colour   wired headphones / headset
 #   headset, info (blue)     any Bluetooth audio device (headset or speaker)
 #   monitor, normal colour   HDMI / DisplayPort
-# Colours come from the theme (colors.ini). Muted: grey icon + "muted".
+# Colours come from the theme (~/.config/tuxcraft/colors.sh). Muted: grey icon + "muted".
 #   volume.sh          print once
-#   volume.sh tail     print on every change (polybar tail = true); survives audio restarts
+#   volume.sh tail     print on every change; survives audio restarts
 #   volume.sh up|down  volume +/-5 %, never above 100 %
 #   volume.sh mute     toggle mute
-colors=~/.config/polybar/colors.ini
-color() { sed -n "s/^$1 *= *//p" "$colors" 2>/dev/null | head -n1; }
+# shellcheck source=/dev/null
+. ~/.config/tuxcraft/colors.sh 2>/dev/null
+color() { case $1 in disabled) echo "${muted:-}" ;; warn) echo "${yellow:-}" ;; info) echo "${blue:-}" ;; primary) echo "${accent:-}" ;; esac; }
 
 render() {
   local def j

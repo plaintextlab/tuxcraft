@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # vm-test.sh — install tuxcraft into a throwaway QEMU VM, from THIS working tree.
 #
-#   tests/vm-test.sh arch                      UEFI, i3, gruvbox
-#   tests/vm-test.sh debian --bios --session sway
+#   tests/vm-test.sh arch                      UEFI, dwm, gruvbox
+#   tests/vm-test.sh debian --bios --session hyprland
 #   tests/vm-test.sh void --theme nord --font dos
 #   tests/vm-test.sh arch --boot               boot the installed disk again (no ISO)
 #   tests/vm-test.sh arch --reset              delete that VM's disk and start over
@@ -24,17 +24,17 @@ REPO=$(cd "$HERE/.." && pwd)
 VMROOT="$HERE/.vm"
 PORT=${PORT:-8000}
 
-DISTRO='' FW=uefi SESSION=i3 THEME=gruvbox FONT=jetbrains MODE=install
+DISTRO='' FW=uefi SESSION=dwm THEME=gruvbox FONT=jetbrains MODE=install
 RAM=${RAM:-4096} CPUS=${CPUS:-4} DISK_SIZE=${DISK_SIZE:-30G} GL=0 DISPLAY_OPT=''
 usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; cat <<'EOF'
 Options:
   --bios | --uefi        firmware (default uefi)
-  --session i3|sway      default i3
+  --session dwm|hyprland|dwm+hyprland   default dwm
   --theme NAME           default gruvbox
   --font KEY             default jetbrains
   --boot                 boot the installed disk, skip the ISO
   --reset                delete this VM and exit
-  --gl                   3D-accelerated virtio GPU (virgl). Smoother sway, but on many
+  --gl                   3D-accelerated virtio GPU (virgl). Smoother Hyprland, but on many
                          hosts (NVIDIA especially) the QEMU window stays black
   --no-gl                plain virtio-vga (the default)
   --vnc                  no local window; VNC on :1 (port 5901)
@@ -60,7 +60,7 @@ while (($#)); do
   shift
 done
 [[ -n $DISTRO ]] || { usage; exit 1; }
-[[ $SESSION == i3 || $SESSION == sway ]] || { echo "--session must be i3 or sway" >&2; exit 1; }
+[[ $SESSION == dwm || $SESSION == hyprland || $SESSION == dwm+hyprland ]] || { echo "--session must be dwm, hyprland or dwm+hyprland" >&2; exit 1; }
 [[ -f $REPO/themes/$THEME.theme ]] || { echo "Unknown theme $THEME" >&2; exit 1; }
 
 VM="$VMROOT/$DISTRO-$FW"
@@ -108,7 +108,9 @@ if [[ $MODE == install ]]; then
   ISO="$VMROOT/iso/${url##*/}"
   if [[ ! -f $ISO ]]; then
     echo ":: Downloading ${url##*/}"
-    curl -fL --retry 3 -o "$ISO.part" "$url"
+    # -C -: carry on from the .part a dropped connection left (also on the next run);
+    # --retry-all-errors: a connection cut mid-file (curl 56) is retried too, not only timeouts.
+    curl -fL -C - --retry 5 --retry-delay 3 --retry-all-errors -o "$ISO.part" "$url"
     mv "$ISO.part" "$ISO"
   fi
   echo ":: Verifying checksum"

@@ -984,7 +984,7 @@ GPU_MODE_FILE=/etc/tuxcraft/gamevm-gpu-mode GPU_OFF_DIR=/etc/tuxcraft/gamevm-off
 HYBRID_FILES="/etc/X11/xorg.conf.d/10-tux-gamevm-hybrid.conf /etc/wireplumber/wireplumber.conf.d/50-tux-gamevm-dgpu-audio.conf
               /etc/udev/rules.d/61-tux-gamevm-dgpu-seat.rules"
 gpu_mode_get() { cat "$GPU_MODE_FILE" 2>/dev/null || echo vm; }
-x_uses_dgpu() { fuser -v /dev/nvidia* 2>&1 | grep -wE 'Xorg|X|sway|Xwayland' >/dev/null; }
+x_uses_dgpu() { fuser -v /dev/nvidia* 2>&1 | grep -wE 'Xorg|X|Hyprland|Xwayland' >/dev/null; }
 
 cmd_gpu() {
   load_conf
@@ -1142,8 +1142,8 @@ hybrid_prepare() {
   rm -f "$NOTICE"
   shared_blocks <<<"${DOMXML:-}" | sort -u >"$SHARED"
   release_shared || return 1
-  # X (or sway) holding the dGPU means the hybrid X config is not active: refuse, do not kill it.
-  if fuser -v /dev/nvidia* 2>&1 | grep -wE 'Xorg|X|sway|Xwayland' >/dev/null; then
+  # X (or Hyprland) holding the dGPU means the hybrid X config is not active: refuse, do not kill it.
+  if fuser -v /dev/nvidia* 2>&1 | grep -wE 'Xorg|X|Hyprland|Xwayland' >/dev/null; then
     echo "the desktop (X) uses the NVIDIA GPU: switch with 'tux-gamevm gpu vm' if needed, log out and in, then start again" | tee -a "$NOTICE"
     return 1
   fi
@@ -1194,7 +1194,7 @@ hook_prepare() {
   dm=$(dm_service)
   echo "$(date '+%F %T') prepare: stopping ${dm:-no display manager}"
   [[ -n $dm ]] && svc stop "$dm"
-  for p in $(seq 40); do pgrep -x 'Xorg|X|sway' >/dev/null || break; sleep 0.25; done
+  for p in $(seq 40); do pgrep -x 'Xorg|X|Hyprland' >/dev/null || break; sleep 0.25; done
   # Audio servers hold the GPU's HDMI/DP audio and the USB audio devices.
   pkill -x 'pipewire|pipewire-pulse|wireplumber|pulseaudio' 2>/dev/null || true
   sleep 1

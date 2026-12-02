@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tux-autostart i3|sway|xfce|dwm — everything a session needs, started once. Called from the WM
-# config (i3, sway), Xfce's autostart (/etc/xdg/autostart/tuxcraft-xfce.desktop) or ~/.xinitrc (dwm).
-session=${1:-i3}
+# tux-autostart dwm|hyprland — everything a session needs, started once. Called from ~/.xinitrc
+# or tux-session (dwm) and from Hyprland's config (hl.on("hyprland.start")).
+session=${1:-dwm}
 log="$HOME/.local/state/tuxcraft/autostart.log"; mkdir -p "${log%/*}"; exec >>"$log" 2>&1
 echo "--- $(date) $session"
 
@@ -13,10 +13,10 @@ if [[ ${TUX_LOCK_AT_START:-} == 1 ]]; then
   (
     for _ in $(seq 20); do
       sleep 0.5
-      pgrep -u "$UID" -x i3lock >/dev/null || pgrep -u "$UID" -x swaylock >/dev/null && exit 0
+      pgrep -u "$UID" -x 'i3lock|hyprlock' >/dev/null && exit 0
     done
     echo "tux-autostart: no lock screen after autologin; ending the session"
-    case $session in sway) swaymsg exit ;; xfce) xfce4-session-logout --logout ;; dwm) tux-dwm cmd quit ;; *) i3-msg exit ;; esac
+    case $session in hyprland) tux-hypr quit ;; *) tux-dwm cmd quit ;; esac
   ) &
 fi
 STATE="$HOME/.config/tuxcraft/state"; IDLE_LOCK_MIN=10
@@ -26,7 +26,7 @@ STATE="$HOME/.config/tuxcraft/state"; IDLE_LOCK_MIN=10
 once() { pgrep -u "$UID" -x "$1" >/dev/null || { "$@" & }; }
 
 # Environment for D-Bus activated services (portals, keyring, notifications)
-vars="DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XAUTHORITY QT_QPA_PLATFORMTHEME"
+vars="DISPLAY WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XAUTHORITY QT_QPA_PLATFORMTHEME"
 if command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1; then
   # shellcheck disable=SC2086
   dbus-update-activation-environment --systemd $vars
@@ -50,20 +50,18 @@ rm -f "${XDG_RUNTIME_DIR:-/tmp}/tux-dim" "${XDG_RUNTIME_DIR:-/tmp}/tux-nightligh
 pgrep -u "$UID" -f 'tux-osd watch' >/dev/null || { tux-osd watch & }
 # Tags (Thunar → Tags): ~/Tags and the side pane follow renames, links and moved files. One per session.
 command -v tux-tag >/dev/null && { tux-tag watch & }
-# Xfce installed (tux-xfce): its look follows the theme, and each session lists its own apps.
-command -v tux-xfce >/dev/null && command -v xfce4-session >/dev/null && tux-xfce apply
-if [[ $session == i3 || $session == sway ]]; then   # these follow i3/sway windows and workspaces (IPC)
-  # Put apps that hide and re-show their main window (Resolve's Cinema Viewer) back in their tiling slot.
-  pgrep -u "$UID" -f '^python3 .*/tux-winslot' >/dev/null || { tux-winslot & }
-  tux-recent watch &     # programs list for Super+Shift+Z (one per session too)
-fi
+# Each session lists only its own apps in the launcher (data/session-apps.tsv): dwm's X11 tools
+# not in Hyprland, Hyprland's Wayland tools not in dwm.
+tux-session-apps apply
+# Programs list for Super+Shift+Z (follows new windows; one per session).
+tux-recent watch &
 # Thumbnails for the workspace overview (Super+Space; dwm: one per tag). Exits at once if one is
 # already running.
-[[ $session == i3 || $session == sway || $session == dwm ]] && { tux-overview watch & }
+tux-overview watch &
 # Hot corner: mouse into the top-left corner = the same overview (X11; HOT_CORNER=0 turns it off).
-[[ $session == i3 || $session == dwm ]] && { tux-hotcorner & }   # exits at once if one is running
+[[ $session == dwm ]] && { tux-hotcorner & }   # exits at once if one is running
 # Drag shelf (Super+G; on X11 also a mouse shake while dragging). Returns at once if one is running.
-[[ $session == i3 || $session == sway || $session == dwm ]] && tux-shelf daemon
+tux-shelf daemon
 # Music daemon for rmpc (folder: tux-music folder).
 command -v mpd >/dev/null && tux-music start
 # First login with printing set up but no printer yet: add the ones found on the network / USB.
@@ -76,20 +74,13 @@ command -v tux-phone >/dev/null && { tux-phone watch & }
 tux-theme-gsettings 2>/dev/null || true
 # Firefox profiles made since the last theme change (e.g. the first start) get the theme too.
 command -v tux-firefox >/dev/null && { tux-firefox apply & }
-if [[ $session == xfce ]]; then
-  { sleep 3; tux-wallpaper restore; } &   # into xfdesktop, once it has started
-else
-  tux-wallpaper restore &
-  # Fast start for browser, terminal and file manager (backs off when memory is tight or a game runs).
-  # It parks windows through i3/sway IPC, so not in dwm.
-  [[ $session != dwm ]] && { tux-warm daemon "$session" & }   # exits at once if one is already running
-fi
+tux-wallpaper restore &
 # Laptop: battery saver and a notification when the charger comes out.
 tux-battery start
 
 idle=$(( ${IDLE_LOCK_MIN:-10} * 60 ))
 case $session in
-  i3|dwm)
+  dwm)
     # ~/.xinitrc loads ~/.Xresources before the WM starts, but if no X program is connected at that
     # moment, X resets and drops them (dwm's and dmenu's colours and font, Xft settings). Load them
     # again now that the WM holds the display; dwm picks them up at once.
@@ -98,9 +89,8 @@ case $session in
     command -v xsetroot >/dev/null && xsetroot -cursor_name left_ptr   # desktop cursor = themed one
     # NVIDIA queues frames ahead by default, so compositor animations trail a little; one
     # frame in flight keeps them smooth and in step with the screen.
-    # dwm: her picom look (rounded corners, blur, see-through unfocused windows) from its own
-    # file, so i3 keeps ~/.config/picom/picom.conf as it is.
-    pc=(); [[ $session == dwm && -f $HOME/.config/picom/dwm.conf ]] && pc=(--config "$HOME/.config/picom/dwm.conf")
+    # Her picom look (rounded corners, blur, see-through unfocused windows).
+    pc=(); [[ -f $HOME/.config/picom/dwm.conf ]] && pc=(--config "$HOME/.config/picom/dwm.conf")
     if command -v picom >/dev/null; then
       if [[ -d /proc/driver/nvidia ]]; then __GL_MaxFramesAllowed=1 once picom "${pc[@]}"; else once picom "${pc[@]}"; fi
     fi
@@ -115,8 +105,6 @@ case $session in
     command -v tux-gestures >/dev/null && tux-gestures start
     # TV / monitor plugged in: mirror it (EXTERNAL_DISPLAY in the state file), unplugged: laptop only.
     tux-display start
-    # Super + drag a window to the screen edge: next / previous workspace (i3 IPC).
-    [[ $session == i3 ]] && { tux-pointer & }
     if (( idle > 0 )); then
       xset s "$idle" "$idle"; xset dpms $((idle + 300)) $((idle + 300)) $((idle + 300))
       once xss-lock --transfer-sleep-lock -- tux-lock --now
@@ -126,33 +114,17 @@ case $session in
     fi
     # Clipboard history (Super+V): BreadOnPenguins' scripts, recording every copy (tux-clip).
     pgrep -u "$UID" -f 'tux-clip watch' >/dev/null || { tux-clip watch & }
-    # i3: polybar is started by the i3 config (exec_always), so an i3 restart starts it again too.
-    # dwm: its own bar shows the tags and title; dwmblocks fills in the status on the right (her
+    # Its own bar shows the tags and title; dwmblocks fills in the status on the right (her
     # setup), its blocks are tux-dwmbar.
-    [[ $session == dwm ]] && once dwmblocks
+    once dwmblocks
     ;;
-  sway)
+  hyprland)
+    # The screen-sharing portal must be Hyprland's (screen sharing, screenshots in browsers).
+    command -v systemctl >/dev/null && systemctl --user restart xdg-desktop-portal-hyprland.service 2>/dev/null &
     once waybar
-    command -v kanshi >/dev/null && once kanshi
     once wl-paste --watch cliphist store
-    # swayidle (lock after IDLE_LOCK_MIN, screens off 5 min later), paused while media plays.
+    # hypridle (lock after IDLE_LOCK_MIN, screens off 5 min later), paused while media plays.
     (( idle > 0 )) && tux-awake start
-    ;;
-  xfce)
-    # Started by xfce4-session (tuxcraft-xfce.desktop autostart). xfwm4, the panel, xfdesktop and
-    # xfsettingsd (theme, displays, keyboard; values from tux-xfce) come from Xfce itself.
-    command -v numlockx >/dev/null && numlockx on
-    tux-dwt start
-    if (( idle > 0 )); then
-      xset s "$idle" "$idle"; xset dpms $((idle + 300)) $((idle + 300)) $((idle + 300))
-      once xss-lock --transfer-sleep-lock -- tux-lock --now
-      tux-awake start
-    fi
-    # GUI side: Wi-Fi icon in the panel's tray, clipboard manager (CopyQ; i3 and dwm use tux-clip).
-    once nm-applet
-    if command -v copyq >/dev/null; then once copyq
-    elif flatpak info com.github.hluk.copyq >/dev/null 2>&1; then pgrep -f hluk.copyq >/dev/null || flatpak run com.github.hluk.copyq &
-    fi
     ;;
 esac
 # Notifications: only once the compositor (picom) runs and the screens are set up (autorandr,
@@ -160,14 +132,13 @@ esac
 # that left its popups mapped but empty (invisible) until it was restarted.
 once dunst
 # XDG autostart entries (~/.config/autostart and /etc/xdg/autostart). Those this script already
-# started get a Hidden=true override, or dex (i3) / xfce4-session starts a second picom /
+# started get a Hidden=true override, or dex starts a second picom /
 # polkit agent / nm-applet that only fails noisily ("Another composite manager is already running").
 mkdir -p "$HOME/.config/autostart"
 for a in picom compton polkit-mate-authentication-agent-1 polkit-gnome-authentication-agent-1 \
-         lxpolkit nm-applet autorandr udiskie copyq com.github.hluk.copyq; do
+         lxpolkit nm-applet autorandr udiskie; do
   f=$HOME/.config/autostart/$a.desktop
   [[ -e $f || ! -e /etc/xdg/autostart/$a.desktop ]] && continue
   printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\n# tux-autostart starts this itself\n' "$a" >"$f"
 done
-# xfce4-session runs the XDG autostart entries itself.
-[[ $session != xfce ]] && command -v dex >/dev/null && { dex --autostart --environment "$session" & }
+command -v dex >/dev/null && { dex --autostart --environment "${XDG_CURRENT_DESKTOP:-$session}" & }

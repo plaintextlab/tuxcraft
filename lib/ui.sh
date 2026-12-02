@@ -28,7 +28,7 @@ banner() {
  | |_| |_| |>  < (__| | | (_| |  _| |_
   \__|\__,_/_/\_\___|_|  \__,_|_|  \__|
 EOF
-  printf '%s  one script, a working i3/sway desktop%s\n\n' "$C_RESET$C_DIM" "$C_RESET"
+  printf '%s  one script, a working dwm/Hyprland desktop%s\n\n' "$C_RESET$C_DIM" "$C_RESET"
 }
 
 # _isset VAR -> true if VAR was preset (answers file / env)

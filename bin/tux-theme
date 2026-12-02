@@ -107,16 +107,14 @@ reload_all() {
     gsettings set $gi cursor-theme "${CURSOR_THEME:-Adwaita}"
   fi 2>/dev/null || true
   pkill -HUP -x xsettingsd 2>/dev/null || true
-  # Xfce session (tux-xfce): the same values into xfsettingsd, live there too.
-  command -v tux-xfce >/dev/null && command -v xfce4-session >/dev/null && { tux-xfce look >/dev/null 2>&1 || true; }
   [[ -n ${DISPLAY:-} ]] && command -v xrdb >/dev/null && xrdb -merge "$HOME/.Xresources" 2>/dev/null
   [[ -n ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} ]] && command -v xsetroot >/dev/null && xsetroot -cursor_name left_ptr 2>/dev/null
-  if [[ -n ${SWAYSOCK:-} ]]; then
-    swaymsg reload >/dev/null 2>&1 || true
+  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+    # Hyprland re-reads its config (theme.lua: border colours, cursor) when a file changes; say so
+    # anyway, and waybar re-reads its style (colors.css).
+    hyprctl reload >/dev/null 2>&1 || true
+    hyprctl setcursor "${CURSOR_THEME:-Adwaita}" 24 >/dev/null 2>&1 || true
     pkill -SIGUSR2 -x waybar 2>/dev/null || true
-  elif pgrep -x i3 >/dev/null; then
-    i3-msg reload >/dev/null 2>&1 || true
-    pgrep -x polybar >/dev/null && "$HOME/.config/polybar/launch.sh" >/dev/null 2>&1 &
   elif pgrep -u "$UID" -x dwm >/dev/null; then
     # dwm follows the xrdb -merge above by itself (dwm.* colours at once; a new font restarts it
     # in place, windows keep their tags).

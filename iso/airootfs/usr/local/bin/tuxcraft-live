@@ -13,7 +13,7 @@ b=$'\e[1m' d=$'\e[2m' g=$'\e[32m' r=$'\e[31m' n=$'\e[0m'
 online() { curl -fsI --max-time 5 https://github.com >/dev/null 2>&1 || ping -c1 -W3 1.1.1.1 >/dev/null 2>&1; }
 
 clear
-printf '%stuxcraft %s%s  %sinstalls Arch, Debian or Void with a themed i3/sway desktop%s\n\n' "$b" "$VERSION" "$n" "$d" "$n"
+printf '%stuxcraft %s%s  %sinstalls Arch, Debian or Void with a themed dwm/Hyprland desktop%s\n\n' "$b" "$VERSION" "$n" "$d" "$n"
 
 args=()
 cfg=/dev/disk/by-label/TUXCFG

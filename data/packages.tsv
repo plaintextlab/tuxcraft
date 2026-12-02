@@ -65,12 +65,10 @@ core	greetd greetd-tuigreet	greetd tuigreet	greetd tuigreet
 core	-	-	dbus elogind
 core	-	-	chrony cronie socklog-void
 #
-# ---- x11: every X11 session (i3, Xfce); i3: the i3 session only (i3, its bar, compositor)
+# ---- x11: the dwm session (X11). dwm itself is built from src/ by tux-dwm (group "dwm" below).
 x11	xorg-server xorg-xinit xorg-xrandr xorg-xset xorg-xinput xorg-xprop xorg-xrdb xorg-xkill xorg-xsetroot	xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils xinput	xorg-minimal xinit xrandr xset xinput xprop xrdb xkill xsetroot
-i3	i3-wm	i3-wm	i3
 x11	i3lock xss-lock xtrlock	i3lock xss-lock xtrlock	i3lock xss-lock xtrlock
-i3	polybar	polybar	polybar
-i3	picom	picom	picom
+x11	picom	picom	picom
 x11	rofi	rofi	rofi
 x11	feh	feh	feh
 x11	nsxiv	nsxiv	nsxiv
@@ -83,24 +81,18 @@ x11	libinput	libinput-tools	libinput
 x11	maim slop xclip xdotool	maim slop xclip xdotool	maim slop xclip xdotool
 x11	clipnotify	-	clipnotify
 #
-# ---- wayland: sway session
-wayland	sway swaybg swaylock swayidle	sway swaybg swaylock swayidle	sway swaybg swaylock swayidle
-wayland	waybar	waybar	Waybar
-wayland	fuzzel	fuzzel	fuzzel
+# ---- hyprland: the Hyprland session (Wayland). Debian 13: from trixie-backports; Void: from the
+# blackhole-vl repository (Hyprland is not in Void's own). lib/desktop.sh hyprland_repo adds them.
+hyprland	hyprland hyprlock hypridle xdg-desktop-portal-hyprland	hyprland hyprlock hypridle xdg-desktop-portal-hyprland	hyprland hyprlock hypridle xdg-desktop-portal-hyprland
+# hyprland-guiutils: Hyprland's own dialogs (app not responding, permission requests); it warns without it
+hyprland	hyprland-guiutils	hyprland-guiutils	hyprland-guiutils
+hyprland	swaybg waybar fuzzel	swaybg waybar fuzzel	swaybg Waybar fuzzel
 # rofi draws the workspace overview grid (native Wayland since rofi 2.0, XWayland before)
-wayland	rofi	rofi	rofi
-wayland	grim slurp wl-clipboard cliphist wf-recorder	grim slurp wl-clipboard cliphist wf-recorder	grim slurp wl-clipboard cliphist wf-recorder
-wayland	xdg-desktop-portal-wlr	xdg-desktop-portal-wlr	xdg-desktop-portal-wlr
-wayland	xorg-xwayland	xwayland	xorg-server-xwayland
-wayland	kanshi	kanshi	kanshi
+hyprland	rofi	rofi	rofi
+hyprland	grim slurp wl-clipboard cliphist wf-recorder	grim slurp wl-clipboard cliphist wf-recorder	grim slurp wl-clipboard cliphist wf-recorder
+hyprland	xorg-xwayland socat dex	xwayland socat dex	xorg-server-xwayland socat dex
 #
-# ---- xfce: optional Xfce session next to i3 (tux-xfce install / remove; wizard: "Xfce session")
-# Only Xfce's core: Thunar, kitty, dunst, tux-lock and tux-battery do the rest in both sessions.
-# xfconf is left out on purpose: Thunar needs it, so "tux-xfce remove" must not take it away.
-xfce	xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings xfce4-pulseaudio-plugin xfce4-taskmanager pavucontrol blueman	xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfce4-pulseaudio-plugin xfce4-taskmanager pavucontrol blueman	xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings xfce4-pulseaudio-plugin xfce4-taskmanager pavucontrol blueman
-xfce	copyq	copyq	CopyQ
-#
-# ---- dwm: optional dwm session next to i3 (tux-dwm install / remove; wizard: "i3 and dwm").
+# ---- dwm: the dwm session (tux-dwm install / remove; wizard: "dwm and Hyprland" or "dwm").
 # dwm and dmenu are built from src/ (BreadOnPenguins' builds), so these are their build needs
 # (headers) plus the launcher and the tools tux-dwm uses (xprop, xsetroot, picom).
 dwm	libx11 libxft libxinerama libxcb freetype2 fontconfig	libx11-dev libxft-dev libxinerama-dev libx11-xcb-dev libxcb-res0-dev libfreetype-dev libfontconfig-dev	libX11-devel libXft-devel libXinerama-devel libxcb-devel freetype-devel fontconfig-devel

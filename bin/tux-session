@@ -1,9 +1,9 @@
 #!/bin/sh
-# tux-session [i3|sway|xfce|dwm] — started by the login screen. Sets up the environment, then
-# launches i3 (through startx), sway, Xfce or dwm (tux-dwm install). Log: ~/.local/state/tuxcraft/session.log
+# tux-session [dwm|hyprland] — started by the login screen. Sets up the environment, then
+# launches dwm (through startx) or Hyprland. Log: ~/.local/state/tuxcraft/session.log
 # (the session before: session.log.old)
 [ -f /etc/tuxcraft/session.conf ] && . /etc/tuxcraft/session.conf
-session=${1:-${SESSION:-i3}}
+session=${1:-${SESSION:-dwm}}
 [ -f "$HOME/.config/tuxcraft/session" ] && [ -z "$1" ] && session=$(cat "$HOME/.config/tuxcraft/session")
 
 mkdir -p "$HOME/.local/state/tuxcraft"
@@ -27,38 +27,34 @@ export BROWSER=${BROWSER:-firefox}
 wrap=''
 [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] || wrap='dbus-run-session --'
 
+# Older installs remember i3, sway or Xfce, which tuxcraft no longer has.
 case $session in
-  sway)
-    export XDG_CURRENT_DESKTOP=sway XDG_SESSION_DESKTOP=sway XDG_SESSION_TYPE=wayland
+  i3|xfce) session=dwm ;;
+  sway) session=hyprland ;;
+esac
+
+case $session in
+  hyprland)
+    export XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_DESKTOP=Hyprland XDG_SESSION_TYPE=wayland
     export MOZ_ENABLE_WAYLAND=1 ELECTRON_OZONE_PLATFORM_HINT=auto QT_QPA_PLATFORM='wayland;xcb'
-    export SDL_VIDEODRIVER='wayland,x11' _JAVA_AWT_WM_NONREPARENTING=1
-    extra=''
-    # VMs without a GL-capable virtual GPU only have software rendering, which sway refuses by default.
+    export SDL_VIDEODRIVER='wayland,x11' GDK_BACKEND='wayland,x11'
+    # VMs without a GL-capable virtual GPU only have software rendering.
     case $(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) in
-      QEMU|innotek*|VMware*|Microsoft*) export WLR_RENDERER_ALLOW_SOFTWARE=1 ;;
+      QEMU|innotek*|VMware*|Microsoft*) export AQ_NO_ATOMIC=1 WLR_RENDERER_ALLOW_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1 ;;
     esac
     if [ "${NVIDIA:-no}" = yes ]; then
-      extra='--unsupported-gpu'
-      export WLR_NO_HARDWARE_CURSORS=1 GBM_BACKEND=nvidia-drm __GLX_VENDOR_LIBRARY_NAME=nvidia
+      export GBM_BACKEND=nvidia-drm __GLX_VENDOR_LIBRARY_NAME=nvidia LIBVA_DRIVER_NAME=nvidia NVD_BACKEND=direct
     fi
-    # shellcheck disable=SC2086
-    exec $wrap sway $extra
-    ;;
-  xfce)
-    # Optional Xfce session (tux-xfce install), same theme and apps as i3.
-    export XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_DESKTOP=xfce XDG_SESSION_TYPE=x11
-    command -v tux-xfce >/dev/null && tux-xfce seed   # first panel, before the panel starts
-    if [ -n "$DISPLAY" ]; then
+    # start-hyprland (Hyprland's own launcher: restarts it after a crash, no warning) when there is one.
+    if command -v start-hyprland >/dev/null; then
       # shellcheck disable=SC2086
-      exec $wrap xfce4-session
+      exec $wrap start-hyprland
     fi
-    vt=''
-    [ -n "$XDG_VTNR" ] && vt="vt$XDG_VTNR"
     # shellcheck disable=SC2086
-    exec $wrap startx "$HOME/.xinitrc" xfce -- $vt -keeptty
+    exec $wrap Hyprland
     ;;
-  dwm)
-    # Optional dwm session (tux-dwm install): BreadOnPenguins' look, the same keys as i3.
+  *)
+    # dwm: BreadOnPenguins' look, tuxcraft's keys.
     export XDG_CURRENT_DESKTOP=dwm XDG_SESSION_DESKTOP=dwm XDG_SESSION_TYPE=x11
     if [ -n "$DISPLAY" ]; then            # a display manager already started X
       # tux-autostart must run inside the same D-Bus session as dwm, or the keyring, dunst and
@@ -66,17 +62,6 @@ case $session in
       # tux-dwm session: dwm, started again if it crashes (the windows stay; no logout).
       # shellcheck disable=SC2086
       exec $wrap sh -c 'tux-autostart dwm & exec tux-dwm session'
-    fi
-    vt=''
-    [ -n "$XDG_VTNR" ] && vt="vt$XDG_VTNR"
-    # shellcheck disable=SC2086
-    exec $wrap startx "$HOME/.xinitrc" dwm -- $vt -keeptty
-    ;;
-  *)
-    export XDG_CURRENT_DESKTOP=i3 XDG_SESSION_DESKTOP=i3 XDG_SESSION_TYPE=x11
-    if [ -n "$DISPLAY" ]; then            # a display manager already started X
-      # shellcheck disable=SC2086
-      exec $wrap i3
     fi
     vt=''
     [ -n "$XDG_VTNR" ] && vt="vt$XDG_VTNR"

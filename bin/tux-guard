@@ -17,7 +17,7 @@ write_default() {
 # One check per line:   <kind>  <label> = <pattern or command>
 #   proc   exact process name, as pgrep -x sees it (regex allowed, max 15 chars)
 #   cmd    regex on the full command line (pgrep -f), shows the matching command
-#   title  regex on window titles, on every workspace (i3 and sway)
+#   title  regex on window titles, on every workspace (Hyprland and dwm)
 #   exec   shell command; warns when it exits 0, and shows what it prints
 # Put a # in front of a line to switch it off.
 
@@ -62,21 +62,14 @@ EOF
 
 # Window titles from every workspace, one per line.
 titles() {
-  local tree
-  if [[ -n ${SWAYSOCK:-} ]]; then tree=$(swaymsg -t get_tree 2>/dev/null)
-  elif command -v i3-msg >/dev/null; then tree=$(i3-msg -t get_tree 2>/dev/null)
-  fi
-  [[ -n $tree ]] || return 0
-  if command -v jq >/dev/null; then
-    jq -r '.. | objects | select(.window != null or .app_id != null) | .name // empty' <<<"$tree"
-  else
-    python3 -c 'import json,sys
-def walk(n):
-    if n.get("window") or n.get("app_id"):
-        if n.get("name"): print(n["name"])
-    for k in ("nodes","floating_nodes"):
-        for c in n.get(k, []): walk(c)
-walk(json.load(sys.stdin))' <<<"$tree"
+  local w
+  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+    hyprctl -j clients 2>/dev/null | jq -r '.[].title // empty'
+  elif [[ -n ${DISPLAY:-} ]] && command -v xprop >/dev/null; then
+    # dwm: every managed window (EWMH client list), on every tag.
+    for w in $(xprop -root _NET_CLIENT_LIST 2>/dev/null | grep -o '0x[0-9a-f]*'); do
+      xprop -id "$w" _NET_WM_NAME 2>/dev/null | sed -n 's/^[^"]*"\(.*\)"$/\1/p'
+    done
   fi
 }
 

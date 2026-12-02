@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tux-clip — clipboard history (Super+V). On X11 (i3, dwm, Xfce): BreadOnPenguins' clipboard
+# tux-clip — clipboard history (Super+V). On X11 (dwm): BreadOnPenguins' clipboard
 # scripts (txtcliphist, imgcliphist in github.com/BreadOnPenguins/scripts), made to record by
-# themselves. On Wayland (sway): cliphist.
+# themselves. On Wayland (Hyprland): cliphist.
 #   tux-clip              pick from the history: rofi, texts wrapped and cut short ("…"), images
 #                         as thumbnails (CLIP_COLS / CLIP_ROWS: how much text shows, default 46 x 3)
 #   tux-clip images       image history: fzf with previews in a floating terminal
@@ -26,7 +26,7 @@ if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
     ''|pick) command -v cliphist >/dev/null || { note "cliphist is not installed"; exit 1; }
              sel=$(cliphist list | tux-menu clip) && cliphist decode <<<"$sel" | wl-copy ;;
     clear) cliphist wipe ;;
-    *) exit 0 ;;   # watch: sway's autostart runs wl-paste --watch cliphist store
+    *) exit 0 ;;   # watch: tux-autostart runs wl-paste --watch cliphist store (Hyprland)
   esac
   exit
 fi

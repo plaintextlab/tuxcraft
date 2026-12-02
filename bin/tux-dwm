@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# tux-dwm — dwm as an extra session next to i3: BreadOnPenguins' build and look, tuxcraft's keys.
+# tux-dwm — the dwm session: BreadOnPenguins' build and look, tuxcraft's keys.
 #   tux-dwm install      build and install dwm, dmenu, dwmblocks (needs sudo); pick "tuxcraft (dwm)" with F3 at login
 #   tux-dwm build        rebuild after editing the config (~/.config/tuxcraft/dwm/config.h, see below)
-#   tux-dwm remove       take dwm out again (i3 is untouched)
+#   tux-dwm remove       take dwm out again (Hyprland is untouched)
 #   tux-dwm status
-# Inside the dwm session (keys from ~/.config/tuxcraft/wm/common.conf, same as i3):
+# Inside the dwm session (the same keys as Hyprland; Super+K lists them):
 #   tux-dwm run          app launcher (Super+D): her dmenu, centred
 #   tux-dwm overview     tags with thumbnails and their apps (Super+Space, tux-overview); pick one
 #   tux-dwm layout       layout menu (Super+Ctrl+L)
@@ -31,7 +31,7 @@ say() { printf '\e[1m::\e[0m %s\n' "$*"; }
 die() { printf 'tux-dwm: %s\n' "$*" >&2; exit 1; }
 installed() { [[ -x $PREFIX/bin/dwm && -f $STAMP ]]; }
 
-# ------------------------------------------------------------------- packages (as tux-xfce)
+# ------------------------------------------------------------------- packages
 pkgs() {
   local col; case $HOST in arch) col=2 ;; debian) col=3 ;; void) col=4 ;; esac
   awk -F'\t' -v c="$col" '$1 == "dwm" && $c != "-" { print $c }' "$SHARE/data/packages.tsv" | tr ' ' '\n' | sed '/^$/d'
@@ -67,18 +67,18 @@ install_pkgs() {
   esac || die "package install failed"
 }
 
-# The desktop choice in the saved answers, so tux-update keeps building dwm: i3 -> i3+dwm.
+# The desktop choice in the saved answers, so tux-update keeps building dwm: hyprland -> dwm+hyprland.
 answers_session() {  # add|del
   [[ -f $ANSWERS ]] || return 0
   local cur new
-  cur=$(TUX_SESSION=''; . "$ANSWERS" 2>/dev/null; echo "${TUX_SESSION:-i3}")
+  cur=$(TUX_SESSION=''; . "$ANSWERS" 2>/dev/null; echo "${TUX_SESSION:-dwm}")
   case $1:$cur in
-    add:i3) new=i3+dwm ;;
-    del:i3+dwm) new=i3 ;;
+    add:hyprland) new=dwm+hyprland ;;
+    del:dwm+hyprland) new=hyprland ;;
     *) return 0 ;;
   esac
   sed -i "s/^TUX_SESSION=.*/TUX_SESSION=$(printf '%q' "$new")/" "$ANSWERS"
-  [[ $1 == del ]] && sed -i 's/^SESSION=dwm$/SESSION=i3/' /etc/tuxcraft/session.conf 2>/dev/null
+  [[ $1 == del ]] && sed -i 's/^SESSION=dwm$/SESSION=hyprland/' /etc/tuxcraft/session.conf 2>/dev/null
   return 0
 }
 
@@ -235,10 +235,10 @@ case ${1:-} in
       say "dwm and dwmblocks restarted with the new build"
     fi ;;
   remove)
-    [[ ${XDG_CURRENT_DESKTOP:-} == dwm ]] && die "log out of dwm first, and run this from i3 or a TTY"
+    [[ ${XDG_CURRENT_DESKTOP:-} == dwm ]] && die "log out of dwm first, and run this from Hyprland or a TTY"
     sudo "$(readlink -f "$0")" system-remove || exit 1
     [[ $(cat "$HOME/.config/tuxcraft/session" 2>/dev/null) == dwm ]] && rm -f "$HOME/.config/tuxcraft/session"
-    say "dwm removed. i3 is untouched." ;;
+    say "dwm removed. Hyprland is untouched." ;;
   system-remove) system_remove ;;
   status)
     if installed; then echo "dwm: installed ($PREFIX/bin/dwm; login screen: F3 -> tuxcraft (dwm))"; else echo "dwm: not installed"; fi

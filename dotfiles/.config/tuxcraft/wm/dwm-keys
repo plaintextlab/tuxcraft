@@ -1,0 +1,69 @@
+# The dwm session's keys, for Super+K (tux-keys). The keys themselves are in dwm's config.h
+# (src/dwm/config.def.h; your own copy: ~/.config/tuxcraft/dwm/config.h, then tux-dwm build).
+#: Super+Enter            Terminal
+#: Super+D                App launcher
+#: Super+Space            Workspace overview (thumbnails; pick one to go there)
+#: Super+O                Window switcher (every open window)
+#: Super+Q / Alt+F4       Close window
+#: Super+B                Web browser
+#: Super+Shift+B          Private browser window
+#: Super+E                Files (Thunar)
+#: Super+Shift+E          Files: drives (/media)
+#: Super+M                Music (rmpc: album art, 8 = visualizer)
+#: Super+Shift+M          Audio visualizer (cava)
+#: Super+T                Notes (fzf picker)
+#: Super+Shift+T          New note
+#: Super+C                Calculator (qalc)
+#: Super+.                Emoji picker (types it, and copies it)
+#: Super+V                Clipboard history
+#: Super+G                Drag shelf (park files, text, links; drag them out later). X11: shake while dragging
+#: Super+Z                Recent files (pick one to open it again)
+#: Super+Shift+Z          Recent programs (pick one to start it again)
+#: Super+K                This keybinding list
+#: Super+Escape           System menu (theme, font, update, snapshots, ...)
+#: Super+Shift+L          Power menu (lock, logout, reboot, shutdown)
+#: Super+L                Lock screen
+#: Super+Alt+L            Lock keys only (screen stays visible: films keep playing)
+#: Super+Ctrl+N           Network (wifitui; nmtui on wired-only machines)
+#: Super+Ctrl+B           Bluetooth (bluetui)
+#: Super+Ctrl+A           Audio mixer
+#: Super+Ctrl+M           System monitor (btop)
+#: Super+U                Update the system safely (sysup)
+#: Super+Ctrl+T           Change colour theme
+#: Super+Ctrl+F           Change font
+#: Super+Ctrl+W           Wallpaper picker
+#: Super+Shift+W          Another wallpaper from this theme
+#: Super+P / Super+Shift+P  Audio output / input device
+#: Super+Alt+Up / Down       Brightness (DDC/CI on desktops); below 0% dims down to -80%
+#: Super+Alt+Right / Left    Monitor contrast (DDC/CI)
+#: Super+F1 … Super+F11     Brightness (+ monitor contrast) 0%, 10% … 100%
+#: Numpad 8/2/0 (NumLock off)  Volume up/down/mute
+#: Numpad 4/5/6 (NumLock off)  Previous / play-pause / next
+#: Super+N / Super+Shift+N  Night light on / off
+#: Super+Delete           Power profile
+#: Print                  Screenshot of a region (copied + saved)
+#: Shift+Print            Screenshot of the whole screen
+#: Super+Print            Capture menu (region/screen/record video/mic)
+#: Super+Shift+Print      Start recording the screen, or stop the recording
+#: Super+Arrows           Focus window
+#: Super+Shift+Arrows     Move window
+#: Super+Shift+H / V      Layout: master left / master on top
+#: Super+F                Fullscreen
+#: Super+S / W / X        Layout: deck / one window at a time / flip the split
+#: Super+Ctrl+L           Layout menu
+#: Super+Shift+Space      Float / tile window
+#: Super+Alt+Space        Float / tile every window on this workspace
+#: Super+A                Web apps (YouTube, Gmail, ... as app windows)
+#: Super+Shift+S          Pin window on all workspaces (sticky)
+#: Super+Shift+- / Super+-  Send to / show scratchpad
+#: Super+R                Resize mode (arrows, Esc to leave)
+#: Super+1..0             Go to workspace
+#: Super+Shift+1..0       Move window to workspace
+#: Super+Tab / Super+Shift+Tab  Next / previous workspace
+#: 4 fingers left / right  Next / previous workspace (touchpad)
+#: 4 fingers up           Workspace overview (touchpad)
+#: Super+Alt+Tab / +Shift  Next / previous window in this workspace
+#: Super+Ctrl+Left/Right  Move workspace to other monitor
+#: Super+Shift+R          Restart dwm in place (windows keep their tags)
+#: Alt+Tab                Back to the last workspace
+#: Super+Shift+Q          Kill a frozen window by clicking it (xkill)

@@ -66,7 +66,7 @@ EOF
       setupcon --save-only 2>/dev/null || warn "Could not rebuild the console-setup cache"
       ;;
   esac
-  # X11 layout; sway reads its own input config (written by the desktop stage)
+  # X11 layout; Hyprland reads its own input config (written by the desktop stage)
   mkdir -p /etc/X11/xorg.conf.d
   cat >/etc/X11/xorg.conf.d/00-keyboard.conf <<EOF
 Section "InputClass"

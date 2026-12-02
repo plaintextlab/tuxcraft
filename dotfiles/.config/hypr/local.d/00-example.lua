@@ -1,0 +1,5 @@
+-- Your own Hyprland settings. tuxcraft never overwrites this folder; files load in name order,
+-- after tuxcraft's config, so what you set here wins.
+-- hl.monitor({ output = "DP-1", mode = "2560x1440@144", position = "0x0", scale = 1 })
+-- hl.bind("SUPER + Y", hl.dsp.exec_cmd("firefox"))
+-- hl.config({ general = { gaps_out = 12 } })
