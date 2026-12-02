@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # tux-uac [on|off|status] — Allow / Deny instead of your password when something needs admin
-# rights, like Windows' UAC prompt.
+# rights, like Windows' UAC prompt. On by default (the installer and tux-update switch it on);
+# once you turn it off, it stays off.
 #   on       sudo, sudo -i, pkexec and the desktop's admin dialogs (polkit) ask "Allow / Deny"
 #            instead of the password (asks for the password one last time, to switch it on)
-#   off      back to the password everywhere
+#   off      back to the password everywhere (and updates leave it off)
 #   status   is it on? (exit 0 when on)
-# Where it asks: on your desktop (the themed menu: fuzzel in Hyprland, rofi in dwm), with the
+# Where it asks: on your desktop (the themed rofi menu, as Super+D; fuzzel in Hyprland without rofi), with the
 # command that wants the rights; in a text console with no desktop, as "Allow? [y/N]" in the
 # terminal. Deny (or Esc, or no answer in 60 s) refuses. When it cannot ask (an SSH login, sudo
 # with no terminal and no desktop) the password prompt is used as before.
@@ -22,6 +23,7 @@
 # broken prompt never locks you out of sudo.
 set -uo pipefail
 FLAG=/etc/tuxcraft/uac
+OFF_FLAG=/etc/tuxcraft/uac.off   # you turned it off: updates leave it off
 SERVICES=(sudo sudo-i polkit-1)
 SELF=/usr/local/bin/tux-uac
 BEGIN='# tuxcraft-uac begin (tux-uac off takes this out)'
@@ -88,7 +90,7 @@ system_on() {
     fi
     insert_block "$f"
   done
-  mkdir -p "${FLAG%/*}"; date '+%F %T' >"$FLAG"
+  mkdir -p "${FLAG%/*}"; date '+%F %T' >"$FLAG"; rm -f "$OFF_FLAG"
 }
 
 system_off() {
@@ -100,14 +102,14 @@ system_off() {
     strip_block "$f"
     grep -q '^# tux-uac created this file' "$f" && rm -f "$f"
   done
-  rm -f "$FLAG"
+  rm -f "$FLAG"; mkdir -p "${OFF_FLAG%/*}"; date '+%F %T' >"$OFF_FLAG"
 }
 
-# tux-update / the installer: put the lines back when it is on (package updates may have replaced
-# the files), take them out when it is off.
+# tux-update / the installer: on unless you turned it off (tux-uac off, or the switch in System
+# settings), and the lines put back when a package update replaced the files.
 system_apply() {
   [[ $EUID -eq 0 ]] || die "run as root"
-  if [[ -f $FLAG ]]; then system_on; else system_off; fi
+  if [[ -f $OFF_FLAG && ! -f $FLAG ]]; then system_off; else system_on; fi
 }
 
 on_now() {
@@ -143,7 +145,7 @@ find_desktop() {
   fi
   DSP_RUNTIME=${DSP_RUNTIME:-/run/user/$uid}
   if [[ -n $DSP_WAYLAND ]]; then
-    [[ -S $DSP_RUNTIME/$DSP_WAYLAND ]] && command -v fuzzel >/dev/null && return 0
+    [[ -S $DSP_RUNTIME/$DSP_WAYLAND ]] && { command -v rofi || command -v fuzzel; } >/dev/null && return 0
   fi
   if [[ -n $DSP_X ]]; then
     command -v rofi >/dev/null && return 0
@@ -192,7 +194,7 @@ ask_desktop() {  # ask_desktop USER UID HOME QUESTION
   local -a envs=(HOME="$home" USER="$u" LOGNAME="$u" PATH=/usr/local/bin:/usr/bin:/bin
                  XDG_RUNTIME_DIR="$DSP_RUNTIME" XDG_CONFIG_HOME="$home/.config")
   local -a as_user=(setpriv --reuid="$uid" --regid="$gid" --init-groups env -i)
-  if [[ -n $DSP_WAYLAND ]]; then
+  if [[ -n $DSP_WAYLAND ]] && ! command -v rofi >/dev/null; then
     envs+=(WAYLAND_DISPLAY="$DSP_WAYLAND")
     [[ -n $DSP_HYPR ]] && envs+=(HYPRLAND_INSTANCE_SIGNATURE="$DSP_HYPR")
     start=$SECONDS
@@ -201,7 +203,10 @@ ask_desktop() {  # ask_desktop USER UID HOME QUESTION
         --prompt "Admin rights for: $q  > ")
     rc=$?
   else
-    envs+=(DISPLAY="$DSP_X")
+    # rofi: on Wayland itself (rofi 2.0+), else on X11 / XWayland.
+    [[ -n $DSP_WAYLAND ]] && envs+=(WAYLAND_DISPLAY="$DSP_WAYLAND")
+    [[ -n $DSP_HYPR ]] && envs+=(HYPRLAND_INSTANCE_SIGNATURE="$DSP_HYPR")
+    [[ -n $DSP_X ]] && envs+=(DISPLAY="$DSP_X")
     [[ -n $DSP_XAUTH ]] && envs+=(XAUTHORITY="$DSP_XAUTH")
     start=$SECONDS
     pick=$(printf '%s\n' "Deny" "Allow" |

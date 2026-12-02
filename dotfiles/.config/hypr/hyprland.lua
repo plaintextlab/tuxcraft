@@ -29,9 +29,12 @@ hl.config({
     },
     decoration = {
         rounding = 0,   -- square corners
-        blur   = { enabled = true, size = 6, passes = 2 },
-        shadow = { enabled = true, range = 8, render_power = 3 },
-        inactive_opacity = 0.96,
+        -- Frosted glass: a wide, soft blur with a little grain, so it reads as glass, not smear.
+        blur   = { enabled = true, size = 8, passes = 3, noise = 0.02, contrast = 0.9,
+                   vibrancy = 0.18, popups = true },
+        -- A soft, deep shadow lifts windows off the wallpaper (its colour: theme.lua).
+        shadow = { enabled = true, range = 20, render_power = 3 },
+        inactive_opacity = 0.95,
     },
     animations = { enabled = true },
     input = {
@@ -48,17 +51,51 @@ hl.config({
         disable_splash_rendering = true,
         force_default_wallpaper  = 0,
         focus_on_activate        = true,
+        -- Dragged and resized windows glide after the mouse instead of jumping.
+        animate_mouse_windowdragging = true,
+        animate_manual_resizes       = true,
     },
     ecosystem = { no_update_news = true, no_donation_nag = true },
 })
 
--- Springy open, gliding tiles, a quick slide between workspaces (as picom does in dwm).
-hl.curve("tux",    { type = "bezier", points = { {0.05, 0.9}, {0.1, 1.05} } })
+-- This Hyprland's version: 0.57 renamed an animation's "bezier" to "curve" and added wobble.
+local function hypr_version()
+    local ok, p = pcall(io.popen, "Hyprland --version 2>/dev/null")
+    if not ok or not p then return 0, 0 end
+    local out = p:read("*a") or ""; p:close()
+    local maj, min = out:match("Hyprland%s+v?(%d+)%.(%d+)")
+    return tonumber(maj) or 0, tonumber(min) or 0
+end
+local vmaj, vmin = hypr_version()
+local new57 = vmaj > 0 or vmin >= 57
+
+-- Springy open, gliding tiles, a soft slide between workspaces, menus that fade and slide in.
+hl.curve("tux",    { type = "bezier", points = { {0.05, 0.9}, {0.1, 1.05} } })   -- a little overshoot
 hl.curve("smooth", { type = "bezier", points = { {0.25, 1}, {0.5, 1} } })
-hl.animation({ leaf = "windows",    enabled = true, speed = 4, bezier = "tux",    style = "popin 85%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 3, bezier = "smooth", style = "popin 85%" })
-hl.animation({ leaf = "fade",       enabled = true, speed = 4, bezier = "smooth" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 4, bezier = "smooth", style = "slide" })
+hl.curve("glide",  { type = "bezier", points = { {0.16, 1}, {0.3, 1} } })        -- easeOutExpo-like
+local function anim(leaf, speed, curve, style)
+    local a = { leaf = leaf, enabled = true, speed = speed, style = style }
+    a[new57 and "curve" or "bezier"] = curve
+    hl.animation(a)
+end
+anim("windows",          4, "tux",    "popin 85%")
+anim("windowsOut",       3, "smooth", "popin 85%")
+anim("windowsMove",      4, "glide")
+anim("fade",             4, "smooth")
+anim("border",           6, "smooth")
+anim("layers",           3, "glide",  "slide")
+anim("fadeLayers",       3, "smooth")
+anim("workspaces",       4, "glide",  "slidefade 15%")
+anim("specialWorkspace", 4, "glide",  "slidevert")
+
+-- Wobbly windows (Compiz style) while a window moves or resizes: built into Hyprland 0.57 and
+-- newer; older ones do not know the setting (a config error), so only there.
+-- Calmer: lower intensity; jellier: lower stiffness.
+if new57 then
+    hl.config({ decoration = { wobble = {
+        enabled = true, mesh = 16, stiffness = 160, damping = 10, mass = 1, intensity = 0.6,
+    } } })
+end
 
 -- Touchpad: 4 fingers left / right = next / previous workspace (2 and 3 fingers stay with the apps).
 hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace" })
@@ -67,7 +104,7 @@ hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace" })
 --: Super+Enter            Terminal
 hl.bind(mod .. " + Return", run(term))
 --: Super+D                App launcher
-hl.bind(mod .. " + D", run("fuzzel"))
+hl.bind(mod .. " + D", run("rofi -show drun -show-icons"))
 --: Super+Space            Workspace overview (thumbnails; pick one to go there)
 hl.bind(mod .. " + space", run("tux-overview"))
 --: Super+O                Window switcher (every open window)

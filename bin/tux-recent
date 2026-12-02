@@ -81,10 +81,11 @@ def menu(prompt, rows):
     """rows: [(text, icon)] -> picked index or None. Same backends as tux-menu."""
     if not rows:
         return None
-    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("fuzzel"):
-        extra, icons = ["--index"], True
-    elif os.environ.get("DISPLAY") and shutil.which("rofi"):
+    desktop = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")
+    if desktop and shutil.which("rofi"):           # tux-menu's first choice
         extra, icons = ["-show-icons", "-format", "i"], True
+    elif os.environ.get("WAYLAND_DISPLAY") and shutil.which("fuzzel"):
+        extra, icons = ["--index"], True
     else:
         extra, icons = [], False     # fzf in a terminal: plain lines, matched back by text
     lines = []

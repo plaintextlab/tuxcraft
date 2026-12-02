@@ -439,9 +439,10 @@ every app still runs from a terminal or a key. `tux-session-apps list` shows wha
 
 ## Admin rights without the password (`tux-uac`)
 
-Like Windows' UAC prompt: with `tux-uac on` (or System menu → Settings → *Admin rights*),
-`sudo`, `pkexec` and the desktop's admin dialogs ask **Allow / Deny** instead of your password.
-On the desktop it is the themed menu (fuzzel in Hyprland, rofi in dwm) with the command that
+Like Windows' UAC prompt: on by default, `sudo`, `pkexec` and the desktop's admin dialogs ask
+**Allow / Deny** instead of your password. `tux-uac off` (or System menu → Settings → *Admin
+rights*) brings the password back, and updates keep it off; `tux-uac on` turns it on again.
+On the desktop it is the themed rofi menu (as Super+D, in both desktops) with the command that
 wants the rights; in a text console it asks `Allow? [y/N]`. Deny, Esc or no answer in 60 s
 refuses. An SSH login, and anything that cannot show the question, gets the password prompt as
 before; so does a prompt that fails to open, so it never locks you out. The login screen, the

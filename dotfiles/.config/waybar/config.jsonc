@@ -1,34 +1,227 @@
-// tuxcraft waybar (Hyprland) — the same blocks as the dwm bar.
+// tuxcraft waybar (Hyprland): the same blocks as dwm's bar. Each custom/<block> is
+// "tux-dwmbar waybar <block>" (bin/tux-dwmbar), and a click does what it does in dwm
+// ("tux-dwmbar click <block> <button>": 1 left, 2 middle, 3 right, 4/5 scroll). The signal
+// numbers are dwm's too, so "tux-dwmbar refresh <block>" redraws it in both bars.
+// Blocks with nothing to show (no player, no battery, ...) hide themselves.
 {
   "layer": "top",
   "position": "top",
   "height": 30,
-  "spacing": 6,
-  "modules-left": ["hyprland/workspaces", "hyprland/submap", "hyprland/window"],
-  "modules-right": ["custom/updates", "pulseaudio", "custom/net", "cpu", "memory", "battery", "custom/powerprofile", "clock", "tray"],
-
-  "hyprland/workspaces": { "disable-scroll": false, "all-outputs": false, "format": "{name}", "on-click": "activate" },
-  "hyprland/submap": { "format": " {}" },
-  "hyprland/window": { "max-length": 60, "separate-outputs": true },
-
-  "pulseaudio": {
-    "format": "{icon} {volume}%",
-    "format-muted": "󰝟 muted",
-    "format-icons": { "default": ["󰕿", "󰖀", "󰕾"] },
-    "on-click": "tux-term --class tux-float -e tux-mixer",
-    "on-click-right": "tux-osd volume mute"
+  "spacing": 0,
+  "modules-left": [
+    "hyprland/workspaces",
+    "hyprland/submap",
+    "hyprland/window"
+  ],
+  "modules-right": [
+    "custom/music-prev",
+    "custom/music-toggle",
+    "custom/music-next",
+    "custom/music",
+    "custom/collapse",
+    "custom/cpu",
+    "custom/memory",
+    "custom/gpu",
+    "custom/updates",
+    "custom/bluetooth",
+    "custom/volume",
+    "custom/network",
+    "custom/battery",
+    "custom/power",
+    "custom/record",
+    "custom/clock",
+    "tray"
+  ],
+  "hyprland/workspaces": {
+    "disable-scroll": false,
+    "all-outputs": false,
+    "format": "{name}",
+    "on-click": "activate"
   },
-  "custom/net": { "exec": "tux-netinfo --plain", "interval": 5, "on-click": "tux-term --class tux-float -e tux-net", "on-click-right": "tux-term --class tux-float -e tux-net nmtui" },
-  "cpu": { "format": " {usage}%", "interval": 2 },
-  "memory": { "format": " {percentage}%", "interval": 3 },
-  "battery": {
-    "states": { "warning": 25, "critical": 12 },
-    "format": "{icon} {capacity}%",
-    "format-charging": "󰂄 {capacity}%",
-    "format-icons": ["󰁺", "󰁼", "󰁾", "󰂀", "󰂂", "󰁹"]
+  "hyprland/submap": {
+    "format": " {}"
   },
-  "custom/powerprofile": { "exec": "~/.config/tuxcraft/bar/powerprofile.sh", "interval": 5, "on-click": "tux-powerprofile" },
-  "custom/updates": { "exec": "tux-updates --plain", "interval": 1800, "on-click": "tux-term --class tux-float-big -e sysup --pause" },
-  "clock": { "format": "󰥔 {:%H:%M}", "format-alt": "󰃭 {:%a %d %b %Y  %H:%M:%S}", "interval": 1, "tooltip-format": "<tt>{calendar}</tt>" },
-  "tray": { "spacing": 8 }
+  "hyprland/window": {
+    "max-length": 60,
+    "separate-outputs": true
+  },
+  "custom/music-prev": {
+    "exec": "tux-dwmbar waybar music-prev",
+    "interval": 2,
+    "signal": 14,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click music-prev 1",
+    "on-click-middle": "tux-dwmbar click music-prev 2",
+    "on-click-right": "tux-dwmbar click music-prev 3",
+    "on-scroll-up": "tux-dwmbar click music-prev 4",
+    "on-scroll-down": "tux-dwmbar click music-prev 5"
+  },
+  "custom/music-toggle": {
+    "exec": "tux-dwmbar waybar music-toggle",
+    "interval": 2,
+    "signal": 15,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click music-toggle 1",
+    "on-click-middle": "tux-dwmbar click music-toggle 2",
+    "on-click-right": "tux-dwmbar click music-toggle 3",
+    "on-scroll-up": "tux-dwmbar click music-toggle 4",
+    "on-scroll-down": "tux-dwmbar click music-toggle 5"
+  },
+  "custom/music-next": {
+    "exec": "tux-dwmbar waybar music-next",
+    "interval": 2,
+    "signal": 16,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click music-next 1",
+    "on-click-middle": "tux-dwmbar click music-next 2",
+    "on-click-right": "tux-dwmbar click music-next 3",
+    "on-scroll-up": "tux-dwmbar click music-next 4",
+    "on-scroll-down": "tux-dwmbar click music-next 5"
+  },
+  "custom/music": {
+    "exec": "tux-dwmbar waybar music",
+    "interval": 2,
+    "signal": 1,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click music 1",
+    "on-click-middle": "tux-dwmbar click music 2",
+    "on-click-right": "tux-dwmbar click music 3",
+    "on-scroll-up": "tux-dwmbar click music 4",
+    "on-scroll-down": "tux-dwmbar click music 5"
+  },
+  "custom/collapse": {
+    "exec": "tux-dwmbar waybar collapse",
+    "interval": "once",
+    "signal": 17,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click collapse 1",
+    "on-click-middle": "tux-dwmbar click collapse 2",
+    "on-click-right": "tux-dwmbar click collapse 3",
+    "on-scroll-up": "tux-dwmbar click collapse 4",
+    "on-scroll-down": "tux-dwmbar click collapse 5"
+  },
+  "custom/cpu": {
+    "exec": "tux-dwmbar waybar cpu",
+    "interval": 2,
+    "signal": 2,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click cpu 1",
+    "on-click-middle": "tux-dwmbar click cpu 2",
+    "on-click-right": "tux-dwmbar click cpu 3",
+    "on-scroll-up": "tux-dwmbar click cpu 4",
+    "on-scroll-down": "tux-dwmbar click cpu 5"
+  },
+  "custom/memory": {
+    "exec": "tux-dwmbar waybar memory",
+    "interval": 3,
+    "signal": 3,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click memory 1",
+    "on-click-middle": "tux-dwmbar click memory 2",
+    "on-click-right": "tux-dwmbar click memory 3",
+    "on-scroll-up": "tux-dwmbar click memory 4",
+    "on-scroll-down": "tux-dwmbar click memory 5"
+  },
+  "custom/gpu": {
+    "exec": "tux-dwmbar waybar gpu",
+    "interval": 3,
+    "signal": 4,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click gpu 1",
+    "on-click-middle": "tux-dwmbar click gpu 2",
+    "on-click-right": "tux-dwmbar click gpu 3",
+    "on-scroll-up": "tux-dwmbar click gpu 4",
+    "on-scroll-down": "tux-dwmbar click gpu 5"
+  },
+  "custom/updates": {
+    "exec": "tux-dwmbar waybar updates",
+    "interval": 60,
+    "signal": 5,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click updates 1",
+    "on-click-middle": "tux-dwmbar click updates 2",
+    "on-click-right": "tux-dwmbar click updates 3",
+    "on-scroll-up": "tux-dwmbar click updates 4",
+    "on-scroll-down": "tux-dwmbar click updates 5"
+  },
+  "custom/bluetooth": {
+    "exec": "tux-dwmbar waybar bluetooth",
+    "interval": 10,
+    "signal": 6,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click bluetooth 1",
+    "on-click-middle": "tux-dwmbar click bluetooth 2",
+    "on-click-right": "tux-dwmbar click bluetooth 3",
+    "on-scroll-up": "tux-dwmbar click bluetooth 4",
+    "on-scroll-down": "tux-dwmbar click bluetooth 5"
+  },
+  "custom/volume": {
+    "exec": "tux-dwmbar waybar volume",
+    "interval": 2,
+    "signal": 7,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click volume 1",
+    "on-click-middle": "tux-dwmbar click volume 2",
+    "on-click-right": "tux-dwmbar click volume 3",
+    "on-scroll-up": "tux-dwmbar click volume 4",
+    "on-scroll-down": "tux-dwmbar click volume 5"
+  },
+  "custom/network": {
+    "exec": "tux-dwmbar waybar network",
+    "interval": 5,
+    "signal": 8,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click network 1",
+    "on-click-middle": "tux-dwmbar click network 2",
+    "on-click-right": "tux-dwmbar click network 3",
+    "on-scroll-up": "tux-dwmbar click network 4",
+    "on-scroll-down": "tux-dwmbar click network 5"
+  },
+  "custom/battery": {
+    "exec": "tux-dwmbar waybar battery",
+    "interval": 15,
+    "signal": 9,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click battery 1",
+    "on-click-middle": "tux-dwmbar click battery 2",
+    "on-click-right": "tux-dwmbar click battery 3",
+    "on-scroll-up": "tux-dwmbar click battery 4",
+    "on-scroll-down": "tux-dwmbar click battery 5"
+  },
+  "custom/power": {
+    "exec": "tux-dwmbar waybar power",
+    "interval": 5,
+    "signal": 11,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click power 1",
+    "on-click-middle": "tux-dwmbar click power 2",
+    "on-click-right": "tux-dwmbar click power 3",
+    "on-scroll-up": "tux-dwmbar click power 4",
+    "on-scroll-down": "tux-dwmbar click power 5"
+  },
+  "custom/record": {
+    "exec": "tux-dwmbar waybar record",
+    "interval": 2,
+    "signal": 12,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click record 1",
+    "on-click-middle": "tux-dwmbar click record 2",
+    "on-click-right": "tux-dwmbar click record 3",
+    "on-scroll-up": "tux-dwmbar click record 4",
+    "on-scroll-down": "tux-dwmbar click record 5"
+  },
+  "custom/clock": {
+    "exec": "tux-dwmbar waybar clock",
+    "interval": 1,
+    "signal": 13,
+    "tooltip": false,
+    "on-click": "tux-dwmbar click clock 1",
+    "on-click-middle": "tux-dwmbar click clock 2",
+    "on-click-right": "tux-dwmbar click clock 3",
+    "on-scroll-up": "tux-dwmbar click clock 4",
+    "on-scroll-down": "tux-dwmbar click clock 5"
+  },
+  "tray": {
+    "spacing": 8
+  }
 }

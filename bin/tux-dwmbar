@@ -8,6 +8,9 @@
 # collapse: a chevron. CPU, memory and GPU start hidden; click 󰅁 to show
 # them, 󰅂 to hide them again (Windows tray-overflow style).
 #   tux-dwmbar refresh [BLOCK]   update the bar now (every block, or one)
+#   tux-dwmbar waybar BLOCK      the block for Hyprland's waybar (colours as Pango markup)
+#   tux-dwmbar click BLOCK N     a waybar click: what button N does in dwm, then redraw it
+# Waybar runs the same blocks (custom/<block>, same signal numbers), so both bars match.
 # Slow blocks (updates, Bluetooth) print what they found last time and look again in the
 # background, so dwmblocks never waits for them.
 set -uo pipefail
@@ -41,8 +44,11 @@ paint() {  # paint COLOR
 }
 refresh() {  # refresh [BLOCK]
   local b
-  if [[ -n ${1:-} ]]; then pkill -RTMIN+"${SIG[$1]}" -u "$UID" -x dwmblocks
-  else for b in "${SIG[@]}"; do pkill -RTMIN+"$b" -u "$UID" -x dwmblocks; done; fi
+  local bars=(dwmblocks waybar) bar
+  for bar in "${bars[@]}"; do
+    if [[ -n ${1:-} ]]; then pkill -RTMIN+"${SIG[$1]}" -u "$UID" -x "$bar"
+    else for b in "${SIG[@]}"; do pkill -RTMIN+"$b" -u "$UID" -x "$bar"; done; fi
+  done
   return 0
 }
 # After a click: let the change happen (volume, player), then redraw this block.
@@ -183,10 +189,32 @@ block_clock() {
   if [[ -e $RT/date-long ]]; then date '+󰃭 %a %d %b %Y  %I:%M:%S %p '; else date '+󰥔 %I:%M %p '; fi
 }
 
+# dwm's colour codes as Pango markup for waybar: ^c#rrggbb^ opens a colour (closing the one
+# before), ^d^ goes back to the default. Text is escaped first (titles can hold & or <).
+pango() {
+  sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' | awk '{
+    out = ""; open = 0; s = $0
+    while (match(s, /\^c#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]\^|\^d\^/)) {
+      tok = substr(s, RSTART, RLENGTH); out = out substr(s, 1, RSTART - 1); s = substr(s, RSTART + RLENGTH)
+      if (open) { out = out "</span>"; open = 0 }
+      if (tok != "^d^") { out = out "<span foreground=\"" substr(tok, 3, 7) "\">"; open = 1 }
+    }
+    out = out s; if (open) out = out "</span>"; print out
+  }'
+}
+
+is_block() {
+  case ${1:-} in
+    music|collapse|cpu|memory|gpu|updates|bluetooth|volume|network|battery|power|record|clock|music-prev|music-toggle|music-next) return 0 ;;
+  esac
+  return 1
+}
+draw() { "block_${1//-/_}" | paint "${COLOR[$1]}"; }
+
 case ${1:-} in
   refresh) refresh "${2:-}" ;;
-  music|collapse|cpu|memory|gpu|updates|bluetooth|volume|network|battery|power|record|clock|music-prev|music-toggle|music-next)
-    c=${COLOR[$1]}
-    "block_${1//-/_}" | paint "$c" ;;
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  waybar) is_block "${2:-}" || exit 1; BTN=''; draw "$2" | pango ;;
+  click)  is_block "${2:-}" || exit 1; BTN=${3:-1}; draw "$2" >/dev/null; later "$2" ;;
+  *) if is_block "${1:-}"; then draw "$1"
+     else sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1; fi ;;
 esac
