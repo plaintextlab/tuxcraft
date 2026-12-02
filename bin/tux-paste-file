@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# tux-paste-file [FOLDER] — save what is on the clipboard as a new file in FOLDER (default: the
+# current one). Thunar runs it from right-click → Utilities → "Create file from clipboard".
+#
+#   tux-paste-file ~/Documents     text → ~/Documents/clipboard_2026-12-02_14-30-05.txt
+#
+# Text is saved as .txt; a copied image (a screenshot, "Copy image" in a browser) as .png.
+# An existing file is never overwritten: the new one becomes "clipboard_… (2).txt".
+set -euo pipefail
+
+[[ ${1:-} == -h || ${1:-} == --help ]] && { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
+dest=${1:-$PWD}
+
+gui() { [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} && ! -t 1 ]]; }
+note() {  # title body [urgency]
+  if gui && command -v notify-send >/dev/null; then notify-send -a files -u "${3:-normal}" "$1" "$2"
+  else printf '%s: %s\n' "$1" "$2"; fi
+}
+fail() { note "Create file from clipboard" "$*" critical; exit 1; }
+tilde() { printf '%s' "${1/#$HOME/\~}"; }
+
+[[ -d $dest ]] || fail "$(tilde "$dest") is not a folder"
+[[ -w $dest ]] || fail "You cannot write to $(tilde "$dest")"
+dest=$(realpath -- "$dest")
+
+# The clipboard's types, and a reader for one of them.
+if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+  command -v wl-paste >/dev/null || fail "wl-clipboard is not installed"
+  types() { timeout 2 wl-paste --list-types 2>/dev/null; }
+  get() { timeout 5 wl-paste --no-newline --type "$1" 2>/dev/null; }
+else
+  command -v xclip >/dev/null || fail "xclip is not installed"
+  types() { timeout 2 xclip -selection clipboard -o -t TARGETS 2>/dev/null; }
+  get() { timeout 5 xclip -selection clipboard -o -t "$1" 2>/dev/null; }
+fi
+
+list=$(types) || list=''
+[[ -n $list ]] || fail "The clipboard is empty"
+
+# Text first (a copied web page also offers an image of it in some browsers); an image only when
+# there is no text.
+text_type=$(grep -m1 -xE 'UTF8_STRING|text/plain;charset=utf-8|text/plain|STRING|TEXT' <<<"$list") || text_type=''
+img_type=$(grep -m1 -x 'image/png' <<<"$list") || img_type=''
+
+tmp=$(mktemp "$dest/.clipboard.XXXXXX") || fail "Could not write in $(tilde "$dest")"
+trap 'rm -f "$tmp"' EXIT
+
+ext=''
+if [[ -n $text_type ]]; then
+  get "$text_type" >"$tmp" || true
+  [[ -s $tmp ]] && ext=.txt
+fi
+if [[ -z $ext && -n $img_type ]]; then
+  get "$img_type" >"$tmp" || true
+  [[ -s $tmp ]] && ext=.png
+fi
+[[ -n $ext ]] || fail "The clipboard holds nothing that can be saved as text or an image"
+
+# A text file ends with a newline, like any editor saves it.
+[[ $ext == .txt && -n $(tail -c1 "$tmp") ]] && echo >>"$tmp"
+
+base="clipboard_$(date +%Y-%m-%d_%H-%M-%S)"
+target="$dest/$base$ext" n=2
+while [[ -e $target || -L $target ]]; do target="$dest/$base ($n)$ext"; n=$((n + 1)); done
+
+chmod "$(printf %o $((0666 & ~$(umask))))" "$tmp"   # mktemp makes it 600; a new file's usual mode
+mv -n -- "$tmp" "$target" || fail "Could not save $(tilde "$target")"
+[[ -e $tmp ]] && fail "Not saved: $(tilde "$target") appeared at the same moment"
+trap - EXIT
+
+note "Saved ${target##*/}" "in $(tilde "$dest")"

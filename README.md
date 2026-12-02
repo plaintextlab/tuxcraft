@@ -292,18 +292,22 @@ one that still holds a terminal or Thunar window closes with that window.
 
 **Files:** Thunar, yazi in the terminal. Thunar's right-click menu adds:
 - **Open Terminal Here**.
-- **Move the latest file here** (empty area of a folder): moves your newest download, screenshot or
-  recording into that folder. Hidden files, partial downloads, files still being written and the
-  wallpaper pack are skipped; an existing file is never overwritten (the moved one becomes `name (2).ext`).
-- **Utilities** (video files), both lossless (`ffmpeg -c copy`, seconds even for long videos) and
-  leaving the original alone:
+- **Utilities**. On a folder (or the empty area of one):
+  - **Create file from clipboard**: saves the copied text there as `clipboard_2026-12-02_14-30-05.txt`
+    (a copied image as `.png`). An existing file is never overwritten.
+  - **Move the latest file here**: moves your newest download, screenshot or recording into that
+    folder. Hidden files, partial downloads, files still being written and the wallpaper pack are
+    skipped; an existing file is never overwritten (the moved one becomes `name (2).ext`).
+  - **Drive space**: a used/free bar for every mounted drive, like Explorer's "This PC"; pick one to
+    open it. Thunar itself cannot draw bars in its side pane. It shows the free space of the current
+    drive in the status bar (nothing selected), a usage bar in Properties (right-click a drive), and
+    used/free in the side-pane tooltip.
+
+  On video files, both lossless (`ffmpeg -c copy`, seconds even for long videos) and leaving the
+  original alone:
   - **Remove audio**: saves a copy without sound as `name (no audio).ext`; video and subtitles kept.
   - **Extract audio**: saves the sound as `name (audio).m4a` (`.mp3`, `.opus`, `.flac`, `.wav` … to
     match the track); a video with several audio tracks gives one file per track.
-- **Drive space**: a used/free bar for every mounted drive, like Explorer's "This PC"; pick one to open
-  it. Thunar itself cannot draw bars in its side pane. It shows the free space of the current drive in
-  the status bar (nothing selected), a usage bar in Properties (right-click a drive), and used/free in
-  the side-pane tooltip.
 - **Set as wallpaper** (one image).
 - **Tags** (any files and folders), like Finder's tags, named by you ("Taxes", "Current projects"):
   - **Add tag…** picks one of your tags, or type a new name to make one. **Remove tag…**, and
