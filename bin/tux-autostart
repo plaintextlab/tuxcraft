@@ -42,7 +42,6 @@ fi
 
 once tux-polkit
 eval "$(gnome-keyring-daemon --start --components=secrets 2>/dev/null)" || true
-once dunst
 # A new session starts with plain gamma: forget dimming and night light left from the last one.
 rm -f "${XDG_RUNTIME_DIR:-/tmp}/tux-dim" "${XDG_RUNTIME_DIR:-/tmp}/tux-nightlight"
 # tux-gamevm: say so if a drive shared with Windows came back read-only.
@@ -156,6 +155,10 @@ case $session in
     fi
     ;;
 esac
+# Notifications: only once the compositor (picom) runs and the screens are set up (autorandr,
+# tux-display). dunst picks how it draws when it starts; a compositor or screen change after
+# that left its popups mapped but empty (invisible) until it was restarted.
+once dunst
 # XDG autostart entries (~/.config/autostart and /etc/xdg/autostart). Those this script already
 # started get a Hidden=true override, or dex (i3) / xfce4-session starts a second picom /
 # polkit agent / nm-applet that only fails noisily ("Another composite manager is already running").
