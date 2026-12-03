@@ -202,8 +202,8 @@ lines keep its built-in font) and the GRUB menu, which gets the same font as a G
 | Monitors | autorandr / arandr | Hyprland (`hl.monitor` in `~/.config/hypr/local.d/`) |
 
 Shared by both: **kitty** (via `tux-term`), dunst, PipeWire, NetworkManager, polkit agent, gnome-keyring,
-udiskie, gammastep (night light), xdg portals, Papirus icons, adw-gtk3, Thunar and Mousepad, **Lutris**
-and **ProtonPlus** (Flathub: installs Proton-GE / Wine-GE for Steam, Lutris and Heroic). Brightness
+udiskie, gammastep (night light), xdg portals, Papirus icons, adw-gtk3, Thunar and Mousepad, **KeePassXC**,
+**LocalSend** (send files to phones and computers on the same network), **Lutris** and **ProtonPlus** (Flathub: installs Proton-GE / Wine-GE for Steam, Lutris and Heroic). Brightness
 keys use **brightnessctl** when the screen has a backlight (laptops) and **ddcutil** when it has none
 (desktops: the monitor itself is set over DDC/CI; tuxcraft loads `i2c-dev` and adds you to the `i2c`
 group so it can reach it).
@@ -504,7 +504,7 @@ is about as safe as sudo without a password.
 | `tux-session-apps apply\|list` | which launchers show in which session ([Each session lists its own apps](#each-session-lists-its-own-apps)) |
 | `tux-gitsetup` | sign in to GitHub once (browser + one-time code, also in the System menu): every repo then clones, pulls and pushes without a password; also sets your commit name and email (offers GitHub's private no-reply address). `status`, `logout` |
 | `tux-pkg install/remove/search/list` | one package command everywhere (`ii`, `rr`, `ss` aliases): host repo first, then Flathub, vendor repos (`data/vendor-repos.tsv`), Arch/Debian/Fedora repos and the AUR in distrobox "boxes"; `sysup` updates the boxes |
-| `tux-firewall [status\|on\|off\|allow\|deny]` | nftables firewall: incoming connections blocked except the ports you open to the LAN (`tux-firewall allow 8188/tcp`); SSH is open by default. Never touches libvirt/docker rules |
+| `tux-firewall [status\|on\|off\|allow\|deny]` | nftables firewall: incoming connections blocked except the ports you open to the LAN (`tux-firewall allow 8188/tcp`); SSH and LocalSend (53317 tcp+udp) are open by default. Never touches libvirt/docker rules |
 | `tux-gamevm` | Windows gaming VM with GPU passthrough, single-GPU (desktop) or hybrid (laptop); see below. Appears in System menu → Virtual machines once created |
 | `tux-ubuntuvm` | a throwaway Ubuntu VM for experiments: reset to a fresh install in seconds, snapshots, delete; see below. System menu → Virtual machines |
 | `tux-guard --list` / `--edit` | what would block a shutdown right now / edit the watch list |

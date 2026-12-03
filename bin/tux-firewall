@@ -15,7 +15,7 @@ set -euo pipefail
 
 CONF=/etc/tuxcraft/firewall.conf
 NFT=/etc/nftables.conf
-DEFAULT_PORTS="22/tcp"   # SSH
+DEFAULT_PORTS="22/tcp 53317/tcp 53317/udp"   # SSH, LocalSend
 
 say()  { printf ':: %s\n' "$*"; }
 die()  { printf 'tux-firewall: %s\n' "$*" >&2; exit 1; }

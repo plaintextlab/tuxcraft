@@ -13,6 +13,7 @@ blesh	fixed	v0.4.0-devel3	https://github.com/akinomyoga/ble.sh/releases/download
 wifitui	latest:shazow/wifitui	v0.13.0	https://github.com/shazow/wifitui/releases/download/{v}/wifitui-{V}-linux-x86_64.tar.gz	4c82bb3d68388507bc414f0d4fc5833066115e00cbb6d2683eac827602535cf2
 neovim	latest:neovim/neovim	v0.12.6	https://github.com/neovim/neovim/releases/download/{v}/nvim-linux-x86_64.tar.gz	474430d53e6264f6d6dd18db42d6dc9df3a1b56ca9e88a325bbf860e1a811d87
 helium	latest:imputnet/helium-linux	0.22.5.1	https://github.com/imputnet/helium-linux/releases/download/{v}/helium-{V}-x86_64_linux.tar.xz	2d5ba1e03c4da061de9adf2b714b967ab55b7b017b37cd93080fdb97c0038886
+localsend	latest:localsend/localsend	v1.19.0	https://github.com/localsend/localsend/releases/download/{v}/LocalSend-{V}-linux-x86-64.tar.gz	b62c6a53d3b4a5e3b02b426040af806f9ff7bd8bf971c4ea1cc157c383233ea3
 tree-sitter	latest:tree-sitter/tree-sitter	v0.27.2	https://github.com/tree-sitter/tree-sitter/releases/download/{v}/tree-sitter-cli-linux-x64.zip	b4233ecc4f0e648d6d8ccc4bac96c00c712ca1a5eb1e0ca7197d29b750bffa6d
 starship	latest:starship/starship	v1.27.0	https://github.com/starship/starship/releases/download/{v}/starship-x86_64-unknown-linux-musl.tar.gz	10c8eb4cb3b761d9bf59ea828444c2dab36c900b7d69a69e08814b286969df89
 bluetui	latest:pythops/bluetui	v0.8.2	https://github.com/pythops/bluetui/releases/download/{v}/bluetui-x86_64-linux-musl	b476ee473cb4f7a48cd75d440e991bedc835ff5ac704aac1f1992f8e826222fd

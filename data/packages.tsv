@@ -41,6 +41,9 @@ core	ffmpeg	ffmpeg	ffmpeg
 core	playerctl	playerctl	playerctl
 core	lutris	lutris	lutris
 core	mousepad	mousepad	mousepad
+core	keepassxc	keepassxc	keepassxc
+# LocalSend's tray icon (the app itself is an upstream release, lib/extras.sh)
+core	libayatana-appindicator	libayatana-appindicator3-1	libayatana-appindicator
 # Brightness keys (tux-osd), picked by hardware: a screen with a backlight (laptop) uses
 # brightnessctl; without one (desktop) the monitor is set over DDC/CI with ddcutil.
 backlight	brightnessctl	brightnessctl	brightnessctl

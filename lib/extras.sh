@@ -56,31 +56,68 @@ ensure_wifitui() {
   rm -rf "$t"
 }
 
-# Helium (Chromium-based, imputnet) is in no distro repository: the upstream tarball goes to
-# /opt/helium. Re-run by every update, it replaces the copy when the pinned version is newer.
+# Desktop apps in no distro repository: the pinned upstream tarball is unpacked to /opt/NAME.
+# Re-run by every update, it replaces the copy when the pinned version changed.
+#   _opt_release KEY STRIP EXE   (STRIP: the tarball's leading directories to drop;
+#                                  EXE: a file that must be there afterwards, relative to /opt/KEY)
+_opt_release() {
+  local key=$1 strip=$2 exe=$3 dir=/opt/$1 want have t
+  want=$(pin_version "$key") || return 1
+  have=$(cat "$dir/.tux-version" 2>/dev/null || true)
+  if [[ $have != "$want" ]]; then
+    t=$(_tmpdir)
+    if pfetch "$key" "$t/a.tar" && mkdir -p "$t/x" /opt && tar -xf "$t/a.tar" -C "$t/x" --strip-components="$strip" &&
+       [[ -x $t/x/$exe ]] && rm -rf "$dir" && mv "$t/x" "$dir"; then
+      chown -R root:root "$dir"
+      echo "$want" >"$dir/.tux-version" && ok "$key $want installed from upstream release"
+    else warn "Could not install $key"; fi
+    rm -rf "$t"
+  fi
+  [[ -x $dir/$exe ]]
+}
+
+_refresh_launchers() {
+  command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/local/share/applications 2>/dev/null
+  command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qtf /usr/local/share/icons/hicolor 2>/dev/null
+  return 0
+}
+
+# Helium (Chromium-based, imputnet): a browser choice in the wizard.
 ensure_helium() {
   has_word "$TUX_BUNDLES" helium || return 0
   _is_x86_64 || { warn "Helium: only x86_64 is set up; skipped"; return 0; }
-  local want have t
-  want=$(pin_version helium) || return 0
-  have=$(cat /opt/helium/.tux-version 2>/dev/null || true)
-  if [[ $have != "$want" ]]; then
-    t=$(_tmpdir)
-    if pfetch helium "$t/h.tar.xz" && mkdir -p "$t/x" /opt && tar -xJf "$t/h.tar.xz" -C "$t/x" --strip-components=1 &&
-       [[ -x $t/x/helium-wrapper ]] && rm -rf /opt/helium && mv "$t/x" /opt/helium; then
-      chown -R root:root /opt/helium
-      echo "$want" >/opt/helium/.tux-version && ok "Helium $want installed from upstream release"
-    else warn "Could not install Helium"; fi
-    rm -rf "$t"
-  fi
-  [[ -x /opt/helium/helium-wrapper ]] || return 0
+  _opt_release helium 1 helium-wrapper || return 0
   ln -sfn /opt/helium/helium-wrapper /usr/local/bin/helium
   install -Dm644 /opt/helium/product_logo_256.png /usr/local/share/icons/hicolor/256x256/apps/helium.png
   # Its own launcher says Exec=helium, which /usr/local/bin now provides.
   install -Dm644 /opt/helium/helium.desktop /usr/local/share/applications/helium.desktop
-  command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/local/share/applications 2>/dev/null
-  command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qtf /usr/local/share/icons/hicolor 2>/dev/null
-  return 0
+  _refresh_launchers
+}
+
+# LocalSend: send files to phones and other computers on the same network (installed by default;
+# "localsend" in the packages to leave out skips it). Receiving uses port 53317 (tux-firewall).
+ensure_localsend() {
+  has_word "${TUX_EXCLUDE:-}" localsend && return 0
+  _is_x86_64 || return 0
+  _opt_release localsend 0 localsend_app || return 0
+  ln -sfn /opt/localsend/localsend_app /usr/local/bin/localsend
+  install -Dm644 /opt/localsend/data/flutter_assets/assets/img/logo-256.png \
+    /usr/local/share/icons/hicolor/256x256/apps/localsend.png
+  mkdir -p /usr/local/share/applications
+  cat >/usr/local/share/applications/localsend.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=LocalSend
+GenericName=File sharing
+Comment=Share files with devices on your local network
+Exec=localsend
+Icon=localsend
+Terminal=false
+StartupWMClass=localsend_app
+Categories=Network;FileTransfer;Utility;
+Keywords=share;send;transfer;airdrop;
+EOF
+  _refresh_launchers
 }
 
 # version_ge A B : true when version A >= B
@@ -210,6 +247,7 @@ extras_stage() {
   ensure_neovim
   ensure_lazygit
   ensure_helium
+  ensure_localsend
   [[ ${HAS_BT:-0} == 1 ]] || has_word "$TUX_BUNDLES" bluetooth && ensure_bluetui
   ensure_adw_gtk3
   ensure_papirus_folders
