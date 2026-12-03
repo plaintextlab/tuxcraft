@@ -133,6 +133,11 @@ reload_all() {
   if command -v tux-firefox >/dev/null && tux-firefox apply >/dev/null 2>&1; then
     { pgrep -x firefox || pgrep -x firefox-bin || pgrep -x librewolf || pgrep -f org.mozilla.firefox; } >/dev/null 2>&1 && ff_running=1
   fi
+  # Helium: a theme extension and its fonts; it too needs a restart when it is open.
+  local he_running=0
+  if command -v tux-helium >/dev/null; then
+    [[ $(tux-helium apply 2>/dev/null) == *restart* ]] && he_running=1
+  fi
   # Login screen, TTY palette, boot menu and icon folder colours (needs root; allowed via the
   # sudoers rule). Your own themes and the wallpaper colours ("wal") go in as a palette.
   if [[ $tf == "$SHARE/themes/"* ]]; then
@@ -142,6 +147,7 @@ reload_all() {
   fi
   local msg; msg="$(. "$tf"; echo "$name") applied"
   ((ff_running)) && msg+=$'\n'"Restart Firefox to see it there"
+  ((he_running)) && msg+=$'\n'"Restart Helium to see it there"
   notify-send -a tuxcraft "Theme" "$msg" 2>/dev/null || true
 }
 

@@ -343,6 +343,13 @@ Settings in `~/.config/tuxcraft/state`: `FIREFOX_CORNERS=round` keeps Firefox's 
 corners, `FIREFOX_FONTS=site` lets websites use their own fonts again, `FIREFOX_THEME=no`
 leaves Firefox alone.
 
+**Helium** follows as well (`tux-helium`, run by the same changes): Chromium has no
+`userChrome.css`, so the palette becomes a theme extension that the `helium` command loads on
+every start (tab strip, toolbar, address bar, bookmarks bar, new-tab page). Websites get your UI
+font for text and your terminal font for code as their defaults, and Helium switches to dark or
+light with the theme; menus already take your UI font from GTK. Restart Helium after a change.
+`HELIUM_THEME=no` in `~/.config/tuxcraft/state` leaves it alone.
+
 Own palette: copy any file from `/usr/share/tuxcraft/themes/` to `~/.config/tuxcraft/themes/`,
 edit the colours, `tux-theme set <name>`.
 

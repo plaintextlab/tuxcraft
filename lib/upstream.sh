@@ -74,13 +74,22 @@ up_links() {
   exe=$(_up_f "$name" 4) || return 1
   [[ -x $dir/$exe ]] || return 0
   mkdir -p "$UP_BIN" "$UP_SHARE/applications" "$UP_SHARE/icons/hicolor/256x256/apps"
-  ln -sfn "$dir/$exe" "$UP_BIN/$name"
   case $name in
     helium)
+      # Through tux-helium, which starts it in the tuxcraft theme and fonts.
+      rm -f "$UP_BIN/helium"
+      cat >"$UP_BIN/helium" <<EOF
+#!/bin/sh
+# tuxcraft: Helium ($dir) in the system theme; HELIUM_THEME=no in ~/.config/tuxcraft/state turns that off.
+command -v tux-helium >/dev/null 2>&1 && exec tux-helium run "\$@"
+exec "$dir/$exe" "\$@"
+EOF
+      chmod 755 "$UP_BIN/helium"
       install -m644 "$dir/product_logo_256.png" "$UP_SHARE/icons/hicolor/256x256/apps/helium.png"
       # Its own launcher says Exec=helium, which $UP_BIN provides.
       install -m644 "$dir/helium.desktop" "$UP_SHARE/applications/helium.desktop" ;;
     localsend)
+      ln -sfn "$dir/$exe" "$UP_BIN/$name"
       install -m644 "$dir/data/flutter_assets/assets/img/logo-256.png" "$UP_SHARE/icons/hicolor/256x256/apps/localsend.png"
       cat >"$UP_SHARE/applications/localsend.desktop" <<'EOF'
 [Desktop Entry]
