@@ -2,14 +2,19 @@
 # tux-hotcorner — hot corner like GNOME's: rest the mouse in the top-left corner of the screen for
 # half a second and the workspace overview opens (the same grid as Super+Space); passing through
 # the corner on the way to something does nothing. Rest it there again to close the overview.
-# The dwm session (X11); tux-autostart starts it. Off with HOT_CORNER=0 in ~/.config/tuxcraft/state.
+# Both sessions: dwm (asks X for the pointer) and Hyprland (asks Hyprland over its socket); with
+# more than one monitor, every top-left corner that is a real corner of the desktop counts (not
+# the seam where a monitor meets the one on its left). tux-autostart starts it.
+# Off with HOT_CORNER=0 in ~/.config/tuxcraft/state (tux-settings → Desktop).
 #   It fires once per visit: move away from the corner before it can fire again. Not while a mouse
-#   button is held (dragging a window or a file there) or while a fullscreen window has focus
+#   button is held (X11: dragging a window or a file there) or while a fullscreen window has focus
 #   (games, video), where the pointer often ends up in a corner.
 import ctypes
 import ctypes.util
 import fcntl
+import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -51,17 +56,7 @@ def open_overview():
     subprocess.Popen(["tux-overview", "show"], stdin=subprocess.DEVNULL, start_new_session=True)
 
 
-def main():
-    if os.environ.get("WAYLAND_DISPLAY") or not os.environ.get("DISPLAY"):
-        return 0
-    if not enabled():
-        return 0
-    lock = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"tux-hotcorner.{os.getuid()}.lock"), "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)   # one per session
-    except OSError:
-        return 0
-
+def run_x11():
     x = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
     x.XOpenDisplay.restype = ctypes.c_void_p
     x.XOpenDisplay.argtypes = [ctypes.c_char_p]
@@ -107,6 +102,108 @@ def main():
         armed, since = False, None
         if not fullscreen_focused():
             open_overview()
+
+
+# ---- Hyprland: its request socket answers "j/cursorpos" in well under a millisecond, so asking
+# 25 times a second costs nothing (no hyprctl process per check).
+def hypr_socket():
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+    run = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    return os.path.join(run, "hypr", sig, ".socket.sock")
+
+
+def hypr(cmd, sock_path):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(1)
+    try:
+        s.connect(sock_path)
+        s.sendall(cmd.encode())
+        chunks = []
+        while True:
+            d = s.recv(65536)
+            if not d:
+                break
+            chunks.append(d)
+        return json.loads(b"".join(chunks) or b"null")
+    finally:
+        s.close()
+
+
+def hypr_corners(sock_path):
+    """The top-left corner of every monitor that has no monitor right next to it on the left or above."""
+    rects = []
+    for m in hypr("j/monitors", sock_path) or []:
+        if m.get("disabled"):
+            continue
+        sc = m.get("scale") or 1
+        w, h = m["width"] / sc, m["height"] / sc
+        if m.get("transform", 0) % 2:   # turned 90 / 270 degrees
+            w, h = h, w
+        rects.append((m["x"], m["y"], w, h))
+
+    def covered(px, py):
+        return any(x <= px < x + w and y <= py < y + h for x, y, w, h in rects)
+    return [(x, y) for x, y, _, _ in rects if not covered(x - 1, y) and not covered(x, y - 1)]
+
+
+def run_hyprland():
+    sock_path = hypr_socket()
+    if not os.path.exists(sock_path):
+        print("tux-hotcorner: no Hyprland socket", file=sys.stderr)
+        return 1
+    corners, corners_at = [], 0.0
+    armed, since, home = True, None, None
+    fails = 0
+    while True:
+        time.sleep(POLL)
+        now = time.monotonic()
+        try:
+            if now - corners_at > 3:   # monitors plugged in / rearranged
+                corners, corners_at = hypr_corners(sock_path), now
+            pos = hypr("j/cursorpos", sock_path)
+            fails = 0
+        except (OSError, ValueError, KeyError, TypeError):
+            fails += 1
+            if fails > 50 and not os.path.exists(sock_path):
+                return 0   # Hyprland is gone (logout)
+            continue
+        px, py = pos["x"], pos["y"]
+        if not armed:
+            hx, hy = home
+            if abs(px - hx) > REARM or abs(py - hy) > REARM:
+                armed = True
+            continue
+        hit = next(((cx, cy) for cx, cy in corners if cx <= px < cx + CORNER and cy <= py < cy + CORNER), None)
+        if hit is None:
+            since = None
+            continue
+        if since is None:
+            since = now
+        if now - since < DWELL:
+            continue
+        armed, since, home = False, None, hit
+        try:
+            win = hypr("j/activewindow", sock_path) or {}
+        except (OSError, ValueError):
+            win = {}
+        if not win.get("fullscreen"):
+            open_overview()
+
+def main():
+    if not enabled():
+        return 0
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        backend = run_hyprland
+    elif os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        backend = run_x11
+    else:
+        return 0
+    lock = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"tux-hotcorner.{os.getuid()}.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)   # one per session
+    except OSError:
+        return 0
+    return backend()
 
 
 if __name__ == "__main__":

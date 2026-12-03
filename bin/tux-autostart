@@ -58,8 +58,8 @@ tux-recent watch &
 # Thumbnails for the workspace overview (Super+Space; dwm: one per tag). Exits at once if one is
 # already running.
 tux-overview watch &
-# Hot corner: mouse into the top-left corner = the same overview (X11; HOT_CORNER=0 turns it off).
-[[ $session == dwm ]] && { tux-hotcorner & }   # exits at once if one is running
+# Hot corner: mouse into the top-left corner = the same overview (dwm and Hyprland).
+tux-hotcorner &   # exits at once if one is running, or with HOT_CORNER=0
 # Drag shelf (Super+G; on X11 also a mouse shake while dragging). Returns at once if one is running.
 tux-shelf daemon
 # Music daemon for rmpc (folder: tux-music folder).
