@@ -1,0 +1,18 @@
+# Workspace rules: which app opens on which workspace, in dwm and Hyprland alike.
+# These are tuxcraft's defaults. Settings (Super+I) → Workspace rules writes your own to
+# ~/.config/tuxcraft/workspace-rules, which is used instead of this file once it exists.
+#
+# One rule per line: the workspace (1-10), then any part of the window's class (case ignored;
+# xprop or hyprctl clients shows it). "title:" before the text matches the window's title
+# instead. The first line that matches a window wins.
+#   5  steam
+#   3  title:Minecraft
+2  firefox
+2  chromium
+2  helium
+2  brave
+4  resolve
+4  kdenlive
+5  steam
+5  lutris
+8  qbittorrent

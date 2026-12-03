@@ -96,16 +96,8 @@ static const Rule rules[] = {
 	{ NULL,        NULL,    "Webcam Preview", 0,      1,    0,   0,     1,      0,    0,   -1 },
 	{ "KeePassXC", NULL,    NULL,            0,       1,    0,   0,     0,      0,    0,   -1 },
 	{ NULL,        NULL,    "Event Tester",  0,       0,    0,   1,     0,      0,    0,   -1 }, /* xev */
-	/* workspace assignments (same as i3) */
-	{ "firefox",   NULL,    NULL,            1 << 1,  0,    0,   0,     0,      0,    0,   -1 },
-	{ "chromium",  NULL,    NULL,            1 << 1,  0,    0,   0,     0,      0,    0,   -1 },
-	{ "helium",    NULL,    NULL,            1 << 1,  0,    0,   0,     0,      0,    0,   -1 },
-	{ "brave",     NULL,    NULL,            1 << 1,  0,    0,   0,     0,      0,    0,   -1 },
-	{ "steam",     NULL,    NULL,            1 << 4,  0,    0,   0,     0,      0,    0,   -1 },
-	{ "lutris",    NULL,    NULL,            1 << 4,  0,    0,   0,     0,      0,    0,   -1 },
-	{ "resolve",   NULL,    NULL,            1 << 3,  0,    0,   0,     0,      0,    0,   -1 },
-	{ "kdenlive",  NULL,    NULL,            1 << 3,  0,    0,   0,     0,      0,    0,   -1 },
-	{ "qBittorrent", NULL,  NULL,            1 << 7,  0,    0,   0,     0,      0,    0,   -1 },
+	/* Which app opens on which tag: Settings (Super+I) → Workspace rules, shared with Hyprland
+	 * (~/.config/tuxcraft/workspace-rules; read by filerules() in dwm.c, and those win). */
 };
 
 #include "vanitygaps.c"

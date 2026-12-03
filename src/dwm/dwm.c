@@ -240,6 +240,7 @@ struct Systray {
 
 /* function declarations */
 static void applyrules(Client *c);
+static unsigned int filerules(const char *class, const char *instance, const char *title);
 static int applysizehints(Client *c, int *x, int *y, int *w, int *h, int interact);
 static void arrange(Monitor *m);
 static void arrangemon(Monitor *m);
@@ -489,6 +490,8 @@ applyrules(Client *c)
 				c->mon = m;
 		}
 	}
+	if ((i = filerules(class, instance, c->name))) /* tuxcraft: Settings → Workspace rules */
+		c->tags = i;
 	if (ch.res_class)
 		XFree(ch.res_class);
 	if (ch.res_name)
@@ -4504,6 +4507,52 @@ zoom(const Arg *arg)
  * tuxcraft additions: the behaviour tuxcraft's keys expect (the same keys as the Hyprland session)
  * where dwm has none of its own.
  * ---------------------------------------------------------------------------------------- */
+
+/* Workspace rules, shared with Hyprland (tux-settings writes them): ~/.config/tuxcraft/
+ * workspace-rules, else tuxcraft's defaults ($TUX_SHARE/data/workspace-rules). "N  text" per
+ * line puts a new window whose class (or instance) contains text on tag N; "N  title:text"
+ * matches its title. The first matching line wins. Read at every new window, so a change
+ * applies at once. Returns the tag mask, 0 for no rule. */
+unsigned int
+filerules(const char *class, const char *instance, const char *title)
+{
+	const char *cfg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME"), *share = getenv("TUX_SHARE");
+	char path[PATH_MAX], line[512], *p, *e;
+	unsigned int mask = 0;
+	FILE *f = NULL;
+	long n;
+
+	if (cfg && *cfg)
+		snprintf(path, sizeof path, "%s/tuxcraft/workspace-rules", cfg);
+	else if (home && *home)
+		snprintf(path, sizeof path, "%s/.config/tuxcraft/workspace-rules", home);
+	else
+		path[0] = '\0';
+	if (path[0])
+		f = fopen(path, "r");
+	if (!f) {
+		snprintf(path, sizeof path, "%s/data/workspace-rules", share && *share ? share : "/usr/share/tuxcraft");
+		f = fopen(path, "r");
+	}
+	if (!f)
+		return 0;
+	while (!mask && fgets(line, sizeof line, f)) {
+		for (p = line; *p == ' ' || *p == '\t'; p++);
+		n = strtol(p, &e, 10);
+		if (e == p || n < 1 || n > (long)LENGTH(tags) || (*e != ' ' && *e != '\t'))
+			continue;
+		for (p = e; *p == ' ' || *p == '\t'; p++);
+		for (e = p + strlen(p); e > p && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ' || e[-1] == '\t'); *--e = '\0');
+		if (!strncasecmp(p, "title:", 6)) {
+			for (p += 6; *p == ' ' || *p == '\t'; p++);
+			if (*p && casestr(title, p))
+				mask = 1 << (n - 1);
+		} else if (*p && (casestr(class, p) || casestr(instance, p)))
+			mask = 1 << (n - 1);
+	}
+	fclose(f);
+	return mask;
+}
 
 /* strstr, ignoring case: rules match like i3's (?i) regexes */
 int

@@ -307,11 +307,35 @@ rule({ title = "^Webcam Preview$" }, { float = true, pin = true })
 -- Drag shelf (tux-shelf): floats on every workspace, no border.
 rule({ class = "^(tux-shelf|io\\.github\\.tuxcraft\\.Shelf)$" }, { float = true, pin = true, border_size = 0 })
 
--- Workspace assignments (as in dwm)
-rule({ class = "(?i)firefox|chromium|helium|brave" }, { workspace = "2 silent" })
-rule({ class = "(?i)steam|lutris" },           { workspace = "5 silent" })
-rule({ class = "(?i)resolve|kdenlive" },       { workspace = "4 silent" })
-rule({ class = "org.qbittorrent.qBittorrent" }, { workspace = "8 silent" })
+-- Which app opens on which workspace: Settings (Super+I) → Workspace rules, the same rules as dwm.
+-- ~/.config/tuxcraft/workspace-rules (else tuxcraft's defaults): "N  text" per line puts a window
+-- whose class contains text (case ignored) on workspace N; "N  title:text" matches its title.
+-- The first matching line wins, as in dwm (so they are added last first: Hyprland's last wins).
+local function workspace_rules()
+    local cfg   = os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")
+    local share = os.getenv("TUX_SHARE") or "/usr/share/tuxcraft"
+    local f = io.open(cfg .. "/tuxcraft/workspace-rules") or io.open(share .. "/data/workspace-rules")
+    if not f then return end
+    local rules = {}
+    for line in f:lines() do
+        local ws, text = line:match("^%s*(%d+)%s+(.-)%s*$")
+        ws = tonumber(ws)
+        if ws and ws >= 1 and ws <= 10 then
+            local field, t = "class", text:match("^[Tt][Ii][Tt][Ll][Ee]:%s*(.*)$")
+            if t then field, text = "title", t end
+            if text ~= "" then
+                local re = "(?i).*" .. (text:gsub("[%^%$%(%)%.%[%]%*%+%?%{%}%|\\]", "\\%0")) .. ".*"
+                rules[#rules + 1] = { field = field, re = re, ws = ws }
+            end
+        end
+    end
+    f:close()
+    for i = #rules, 1, -1 do
+        local r = rules[i]
+        rule({ [r.field] = r.re }, { workspace = r.ws .. " silent" })
+    end
+end
+workspace_rules()
 
 -- Frosted glass behind the bar, the menus and notifications.
 for _, ns in ipairs({ "waybar", "rofi", "launcher", "notifications" }) do
