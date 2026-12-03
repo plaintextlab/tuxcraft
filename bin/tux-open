@@ -9,5 +9,5 @@ mode=${1:-browser}; shift || true
 case $mode in
   browser) exec "$b" "$@" ;;
   browser-private)
-    case $b in firefox*) exec "$b" --private-window ;; chromium|brave*|google-chrome*) exec "$b" --incognito ;; *) exec "$b" ;; esac ;;
+    case $b in firefox*) exec "$b" --private-window ;; chromium|helium|brave*|google-chrome*) exec "$b" --incognito ;; *) exec "$b" ;; esac ;;
 esac

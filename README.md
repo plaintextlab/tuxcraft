@@ -158,7 +158,7 @@ command there: tuxcraft detects that it is not on a live ISO and only sets up th
 6. **NVIDIA proprietary driver?** (only asked when an NVIDIA GPU is detected; Intel/AMD just work)
 7. **Colour scheme** — Gruvbox, Everforest, Catppuccin Mocha/Latte, Nord, Tokyo Night, Rosé Pine, Kanagawa, Dracula, Motif
 8. **Font** (previews below) and size
-9. **Browser** and **optional extras** (firewall, Flatpak, wallpapers, Bluetooth, music, printing, dev tools, office, gaming, paru).
+9. **Browser** (Firefox, Chromium or Helium) and **optional extras** (firewall, Flatpak, wallpapers, Bluetooth, music, printing, dev tools, office, gaming, paru).
    *Music* (on by default) = **rmpc** + mpd with album art and a **cava** visualizer: **Super+M** opens it
    (`8` = full-screen visualizer), **Super+Shift+M** opens cava on its own. Pick the music folder with
    **System menu → Sound → Music folder** or `tux-music folder ~/path` — no mpd.conf editing.

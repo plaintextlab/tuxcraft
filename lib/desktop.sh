@@ -12,7 +12,7 @@ desktop_packages() {
     hyprland_packages
   fi
   local b
-  for b in firewall music firefox chromium dev flatpak printing gaming office; do
+  for b in firewall music firefox chromium helium dev flatpak printing gaming office; do
     has_word "$TUX_BUNDLES" "$b" && groups+=" $b"
   done
   { [[ ${HAS_BT:-0} == 1 ]] || has_word "$TUX_BUNDLES" bluetooth; } && groups+=' bluetooth'

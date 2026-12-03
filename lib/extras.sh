@@ -56,6 +56,33 @@ ensure_wifitui() {
   rm -rf "$t"
 }
 
+# Helium (Chromium-based, imputnet) is in no distro repository: the upstream tarball goes to
+# /opt/helium. Re-run by every update, it replaces the copy when the pinned version is newer.
+ensure_helium() {
+  has_word "$TUX_BUNDLES" helium || return 0
+  _is_x86_64 || { warn "Helium: only x86_64 is set up; skipped"; return 0; }
+  local want have t
+  want=$(pin_version helium) || return 0
+  have=$(cat /opt/helium/.tux-version 2>/dev/null || true)
+  if [[ $have != "$want" ]]; then
+    t=$(_tmpdir)
+    if pfetch helium "$t/h.tar.xz" && mkdir -p "$t/x" /opt && tar -xJf "$t/h.tar.xz" -C "$t/x" --strip-components=1 &&
+       [[ -x $t/x/helium-wrapper ]] && rm -rf /opt/helium && mv "$t/x" /opt/helium; then
+      chown -R root:root /opt/helium
+      echo "$want" >/opt/helium/.tux-version && ok "Helium $want installed from upstream release"
+    else warn "Could not install Helium"; fi
+    rm -rf "$t"
+  fi
+  [[ -x /opt/helium/helium-wrapper ]] || return 0
+  ln -sfn /opt/helium/helium-wrapper /usr/local/bin/helium
+  install -Dm644 /opt/helium/product_logo_256.png /usr/local/share/icons/hicolor/256x256/apps/helium.png
+  # Its own launcher says Exec=helium, which /usr/local/bin now provides.
+  install -Dm644 /opt/helium/helium.desktop /usr/local/share/applications/helium.desktop
+  command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/local/share/applications 2>/dev/null
+  command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qtf /usr/local/share/icons/hicolor 2>/dev/null
+  return 0
+}
+
 # version_ge A B : true when version A >= B
 version_ge() { [[ $(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1) == "$2" ]]; }
 
@@ -182,6 +209,7 @@ extras_stage() {
   ensure_wifitui
   ensure_neovim
   ensure_lazygit
+  ensure_helium
   [[ ${HAS_BT:-0} == 1 ]] || has_word "$TUX_BUNDLES" bluetooth && ensure_bluetui
   ensure_adw_gtk3
   ensure_papirus_folders

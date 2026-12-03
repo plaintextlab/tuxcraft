@@ -305,7 +305,7 @@ rule({ title = "^Webcam Preview$" }, { float = true, pin = true })
 rule({ class = "^(tux-shelf|io\\.github\\.tuxcraft\\.Shelf)$" }, { float = true, pin = true, border_size = 0 })
 
 -- Workspace assignments (as in dwm)
-rule({ class = "(?i)firefox|chromium|brave" }, { workspace = "2 silent" })
+rule({ class = "(?i)firefox|chromium|helium|brave" }, { workspace = "2 silent" })
 rule({ class = "(?i)steam|lutris" },           { workspace = "5 silent" })
 rule({ class = "(?i)resolve|kdenlive" },       { workspace = "4 silent" })
 rule({ class = "org.qbittorrent.qBittorrent" }, { workspace = "8 silent" })

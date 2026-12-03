@@ -9,7 +9,7 @@ list="$HOME/.config/tuxcraft/webapps"
 pick=$(cut -d'|' -f1 "$list" | tux-menu "web app") || exit 0
 url=$(awk -F'|' -v n="$pick" '$1==n{print $2; exit}' "$list"); [[ -z $url ]] && exit 0
 id=webapp-$(tr 'A-Z ' 'a-z-' <<<"$pick")
-for b in brave-origin brave chromium google-chrome-stable; do
+for b in brave-origin brave helium chromium google-chrome-stable; do
   command -v "$b" >/dev/null && exec "$b" --app="$url" --class="$id"
 done
 exec tux-open browser "$url"

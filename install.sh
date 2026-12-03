@@ -328,7 +328,8 @@ wizard() {
   ask TUX_FONT_SIZE "UI font size" 11
 
   choose TUX_BROWSER "Web browser" firefox \
-    "firefox|Firefox|" "chromium|Chromium|" "none|None|install your own later"
+    "firefox|Firefox|" "chromium|Chromium|" "helium|Helium|Chromium-based, private by default (upstream release)" \
+    "none|None|install your own later"
   [[ $TUX_BROWSER == none ]] || TUX_BUNDLES_BROWSER=$TUX_BROWSER
 
   local bt=off aur=off prn="CUPS, finds network/USB printers by itself"
