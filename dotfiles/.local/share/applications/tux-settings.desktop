@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=All tuxcraft settings
+Icon=preferences-system
+Exec=tux-term --class tux-float-big -e tux-settings
+Terminal=false
+Categories=Utility;

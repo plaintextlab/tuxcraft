@@ -99,7 +99,7 @@ install_runtime() {
   local f
   for f in "$TUX_SHARE"/bin/*; do install -m755 "$f" "/usr/local/bin/$(basename "$f")"; done
   # Commands tuxcraft no longer has: an update takes them out too (copying alone would leave them).
-  for f in tux-easymode tux-xfce tux-warm tux-winslot tux-pointer tux-layout tux-sticky tux-windows; do
+  for f in tux-easymode tux-xfce tux-warm tux-winslot tux-pointer tux-layout tux-sticky tux-windows tux-control; do
     rm -f "/usr/local/bin/$f"
   done
   mkdir -p "$TUX_ETC"

@@ -2,7 +2,7 @@
 # tux-update — bring tuxcraft itself up to date (tools, configs, fixes), keeping every saved
 # choice. The same as: curl -fsSL https://plaintextlab.org/tuxcraft | sh -s -- --update
 # Packages are not touched: that is sysup.
-#   --pause   wait for a key at the end (used by the System menu)
+#   --pause   wait for a key at the end (used by Settings → Updates)
 set -uo pipefail
 URL=${TUX_UPDATE_URL:-https://plaintextlab.org/tuxcraft}
 PAUSE=0; [[ ${1:-} == --pause ]] && PAUSE=1

@@ -1,0 +1,2637 @@
+#!/usr/bin/env python3
+# tux-settings — every setting in one window, like GNOME Settings, in the terminal (Super+I).
+# A list of pages on the left, the page on the right. Wi-Fi, Bluetooth, Sound and the system
+# monitor are the real tools (wifitui / nmtui, bluetui, wiremix, btop) running inside the page;
+# displays, appearance, wallpaper, default apps, power, privacy, updates and the rest are pages
+# of its own. Works in dwm and Hyprland, follows the colour theme, and fits any window size: a
+# narrow window shows the list and the page one at a time.
+#   tux-settings [PAGE]      open, at a page: network bluetooth sound displays devices appearance
+#                            wallpaper apps desktop keyboard power privacy updates vms extras
+#                            monitor about
+# Keys: ↑↓ (or j k) choose, Enter / → open the page, Esc / ← back to the list, / search,
+# Space / Enter change a setting, ←→ step a value, q or Ctrl+Q close. In Wi-Fi, Bluetooth, Sound
+# and the monitor every key goes to that tool; Alt+← (or a click on the list) comes back.
+# The mouse works everywhere: click, scroll, hover.
+import glob
+import json
+import os
+import queue
+import re
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+for _p in (os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"), "/usr/share/tuxcraft/lib"):
+    if os.path.isfile(os.path.join(_p, "tuxtui.py")):
+        sys.path.insert(0, _p)
+        break
+import tuxtui as T  # noqa: E402
+from tuxtui import have, sh, spawn, state_get, state_set  # noqa: E402
+
+HOME = os.path.expanduser("~")
+HYPR = bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"))
+X11 = bool(os.environ.get("DISPLAY")) and not os.environ.get("WAYLAND_DISPLAY")
+SHARE = "/usr/share/tuxcraft"
+REPO = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
+SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+
+def share_path(*p):
+    """A file of tuxcraft's: the installed copy, or the checkout this runs from."""
+    for base in (os.path.join(REPO), SHARE):
+        f = os.path.join(base, *p)
+        if os.path.exists(f):
+            return f
+    return os.path.join(SHARE, *p)
+
+
+# --------------------------------------------------------------------------- Hyprland
+
+def hypr(cmd):
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+    path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "hypr", sig, ".socket.sock")
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(3)
+    try:
+        s.connect(path)
+        s.sendall(cmd.encode())
+        out = b""
+        while True:
+            d = s.recv(65536)
+            if not d:
+                break
+            out += d
+        return out.decode("utf-8", "replace")
+    except OSError:
+        return ""
+    finally:
+        s.close()
+
+
+def hypr_json(cmd):
+    try:
+        return json.loads(hypr("j/" + cmd) or "null")
+    except ValueError:
+        return None
+
+
+def lua_str(s):
+    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def lua_table(d):
+    parts = []
+    for k, v in d.items():
+        if isinstance(v, bool):
+            v = "true" if v else "false"
+        elif isinstance(v, (int, float)):
+            v = repr(v)
+        else:
+            v = lua_str(v)
+        parts.append(f"{k} = {v}")
+    return "{ " + ", ".join(parts) + " }"
+
+
+# --------------------------------------------------------------------------- settings list
+
+class Item:
+    """One row of a settings page.
+    kind: header | toggle | choice | step | action | info | entry (a file / app in a list)"""
+
+    def __init__(self, label, kind="action", value=None, desc=None, options=None, on=None,
+                 icon="", danger=False, swatch=None, data=None, disabled=False):
+        self.label, self.kind, self.value, self.desc = label, kind, value, desc
+        self.options, self.on, self.icon, self.danger = options, on, icon, danger
+        self.swatch, self.data, self.disabled = swatch, data, disabled
+
+    @property
+    def selectable(self):
+        return self.kind not in ("header", "info") and not self.disabled
+
+    def value_text(self):
+        if self.kind == "choice":
+            for o in self.options or []:
+                if o[0] == self.value:
+                    return str(o[1]).split("  —  ")[0]
+            return str(self.value) if self.value not in (None, "") else "—"
+        if self.value is None:
+            return ""
+        return str(self.value)
+
+
+class ListView:
+    """A scrolling list of Items with one selected; draws itself and takes keys / clicks."""
+
+    def __init__(self):
+        self.sel = 0
+        self.top = 0
+        self.rects = []
+
+    def fix(self, items):
+        if not items:
+            self.sel = 0
+            return
+        self.sel = max(0, min(self.sel, len(items) - 1))
+        if not items[self.sel].selectable:
+            for d in (1, -1):
+                i = self.sel
+                while 0 <= i < len(items) and not items[i].selectable:
+                    i += d
+                if 0 <= i < len(items):
+                    self.sel = i
+                    return
+
+    def move(self, items, d):
+        i = self.sel
+        while True:
+            i += d
+            if not 0 <= i < len(items):
+                return
+            if items[i].selectable:
+                self.sel = i
+                return
+
+    def row_height(self, it, w):
+        if it.kind == "header":
+            return 2
+        n = 1
+        if it.desc and w >= 40:
+            n += len(T.wrap(it.desc, max(10, w - 6)))
+        return n
+
+    def draw(self, app, cv, x, y, w, h, items, focused):
+        th = app.theme
+        self.fix(items)
+        heights = [self.row_height(it, w) + (1 if it.kind != "header" and i + 1 < len(items) and items[i + 1].kind != "header" and items[i].desc else 0)
+                   for i, it in enumerate(items)]
+        # keep the selection in view
+        if self.sel < self.top:
+            self.top = self.sel
+            while self.top > 0 and items[self.top - 1].kind == "header":
+                self.top -= 1
+        while self.top < self.sel and sum(heights[self.top:self.sel + 1]) > h:
+            self.top += 1
+        self.top = max(0, min(self.top, len(items) - 1)) if items else 0
+        cy = y
+        self.rects = []
+        if self.top > 0:
+            cv.put_right(x, y, w, "▲", th.muted)
+        cv.push_clip(x, y, w, h)
+        for i in range(self.top, len(items)):
+            if cy >= y + h:
+                cv.pop_clip()
+                cv.put_right(x, y + h - 1, w, "▼", th.muted)
+                cv.push_clip(x, y, w, h)
+                break
+            it = items[i]
+            rh = self.row_height(it, w)
+            self.draw_item(app, cv, x, cy, w, rh, it, focused and i == self.sel, i == self.sel)
+            if it.selectable:
+                self.rects.append((x, cy, w, rh, i))
+                app.hit(x, cy, w, rh, lambda i=i: app.list_click(self, items, i))
+            cy += heights[i]
+        cv.pop_clip()
+
+    def draw_item(self, app, cv, x, y, w, h, it, focused, selected):
+        th = app.theme
+        if it.kind == "header":
+            cv.put(x + 1, y + h - 1, T.clip(it.label.upper(), w - 2), th.accent, None, T.BOLD)
+            return
+        hov = app.hovered(x, y, w, h) and it.selectable
+        bg = None
+        if focused:
+            bg = th.sel
+        elif selected and app.focus_page():
+            bg = T.mix(th.bg, th.sel, 0.5)
+        elif hov:
+            bg = T.mix(th.bg, th.sel, 0.45)
+        if bg is not None:
+            cv.fill(x, y, w, h, bg)
+        if focused:
+            cv.put(x, y, "▌", th.accent, bg)
+        fg = th.muted if it.disabled else (th.red if it.danger else th.fg)
+        lx = x + 2
+        if it.icon:
+            cv.put(lx, y, it.icon, th.accent if not it.disabled else th.muted, bg)
+            lx += 3
+        # the value on the right
+        right = ""
+        rfg, rbg, rattr = th.fg_dim, bg, 0
+        kind = it.kind
+        if kind == "toggle":
+            right = "  on  " if it.value else "  off "
+            rfg, rbg = (th.accent_fg, th.accent) if it.value else (th.fg_dim, th.bg_hl if bg is None else T.mix(th.bg_hl, th.fg, 0.08))
+            rattr = T.BOLD
+        elif kind == "choice":
+            right = T.clip(it.value_text(), max(8, w // 2 - 4)) + "  ▾"
+        elif kind == "step":
+            right = f"◂ {it.value_text()} ▸"
+        elif kind == "action":
+            right = "›"
+        elif kind in ("info", "entry"):
+            right = T.clip(it.value_text(), max(6, w - T.swidth(it.label) - 8)) if it.value_text() else ""
+        sw = 0
+        if it.swatch:
+            sw = len(it.swatch) + 2
+        rw = T.swidth(right)
+        maxlabel = w - (lx - x) - rw - sw - 3
+        cv.put(lx, y, T.clip(it.label, max(4, maxlabel)), fg, bg, T.BOLD if focused else 0)
+        if it.swatch:
+            draw_swatch(cv, x + w - rw - 2 - sw, y, it.swatch, bg)
+        if right:
+            rx = x + w - rw - 1
+            cv.put(rx, y, right, rfg, rbg, rattr)
+            if kind == "step":
+                app.hit(rx, y, 2, 1, lambda: app.step(it, -1))
+                app.hit(rx + rw - 2, y, 2, 1, lambda: app.step(it, 1))
+            elif kind == "toggle":
+                app.hit(rx, y, rw, 1, lambda: app.activate(it))
+        if it.desc and h > 1:
+            for i, line in enumerate(T.wrap(it.desc, max(10, w - 6))[:h - 1]):
+                cv.put(lx, y + 1 + i, line, th.muted, bg)
+
+
+def draw_swatch(cv, x, y, sw, fallback_bg):
+    """A colour chip: the palette's dots on its own background. Returns its width."""
+    if not sw:
+        return 0
+    bg, dots = sw[0], sw[1:]
+    cv.put(x, y, " " + "●" * len(dots) + " ", None, bg)
+    for i, c in enumerate(dots):
+        cv.put(x + 1 + i, y, "●", c, bg)
+    return len(dots) + 2
+
+
+# --------------------------------------------------------------------------- popups
+
+class Popup:
+    """Pick one of a list (a dropdown). Type to filter, Enter picks, Esc closes."""
+
+    def __init__(self, title, options, current, on_pick, anchor=None):
+        self.title, self.on_pick = title, on_pick
+        self.all = options   # (value, label[, swatch, desc])
+        self.filter = ""
+        self.sel = 0
+        self.top = 0
+        self.anchor = anchor
+        for i, o in enumerate(options):
+            if o[0] == current:
+                self.sel = i
+        self.current = current
+
+    def shown(self):
+        if not self.filter:
+            return self.all
+        f = self.filter.lower()
+        return [o for o in self.all if f in str(o[1]).lower() or f in str(o[0]).lower()]
+
+    def key(self, app, k):
+        opts = self.shown()
+        if k.key == "esc":
+            if self.filter:
+                self.filter = ""
+            else:
+                app.popup = None
+        elif k.key in ("up", "ctrl+p", "shift+tab"):
+            self.sel = max(0, self.sel - 1)
+        elif k.key in ("down", "ctrl+n", "tab"):
+            self.sel = min(len(opts) - 1, self.sel + 1)
+        elif k.key == "pgup":
+            self.sel = max(0, self.sel - 10)
+        elif k.key == "pgdn":
+            self.sel = min(len(opts) - 1, self.sel + 10)
+        elif k.key == "home":
+            self.sel = 0
+        elif k.key == "end":
+            self.sel = len(opts) - 1
+        elif k.key in ("enter", "space") and opts:
+            app.popup = None
+            self.on_pick(opts[self.sel][0])
+        elif k.key == "backspace":
+            self.filter = self.filter[:-1]
+            self.sel = 0
+        elif k.char and k.key != "space":
+            self.filter += k.char
+            self.sel = 0
+
+    def draw(self, app, cv):
+        th = app.theme
+        opts = self.shown()
+        W, H = app.w, app.h
+        lw = max([T.swidth(str(o[1])) + (len(o[2]) + 2 if len(o) > 2 and o[2] else 0) for o in self.all] + [T.swidth(self.title) + 4, 24])
+        w = min(W - 4, lw + 8)
+        h = min(H - 2, max(5, len(opts) + 4))
+        if self.anchor and self.anchor[1] + h < H:
+            x = max(1, min(self.anchor[0], W - w - 1))
+            y = self.anchor[1]
+        else:
+            x, y = (W - w) // 2, (H - h) // 2
+        bg = th.card
+        cv.fill(x, y, w, h, bg)
+        cv.box(x, y, w, h, th.accent, bg, self.title, th.accent)
+        app.hit(0, 0, W, H, lambda: setattr(app, "popup", None))   # a click outside closes
+        app.hit(x, y, w, h, lambda: None)
+        if self.filter:
+            cv.put(x + 2, y + 1, "/ " + T.clip(self.filter, w - 6), th.yellow, bg)
+        lh = h - 3
+        if self.sel < self.top:
+            self.top = self.sel
+        if self.sel >= self.top + lh:
+            self.top = self.sel - lh + 1
+        self.top = max(0, min(self.top, max(0, len(opts) - lh)))
+        for r in range(lh):
+            i = self.top + r
+            if i >= len(opts):
+                break
+            o = opts[i]
+            yy = y + 2 + r
+            hov = app.hovered(x + 1, yy, w - 2, 1)
+            rb = th.sel if i == self.sel else (T.mix(bg, th.sel, 0.5) if hov else bg)
+            cv.fill(x + 1, yy, w - 2, 1, rb)
+            mark = "●" if o[0] == self.current else " "
+            cv.put(x + 2, yy, mark, th.accent, rb)
+            cv.put(x + 4, yy, T.clip(str(o[1]), w - 7 - (len(o[2]) + 1 if len(o) > 2 and o[2] else 0)), th.fg, rb,
+                   T.BOLD if i == self.sel else 0)
+            if len(o) > 2 and o[2]:
+                draw_swatch(cv, x + w - 3 - len(o[2]), yy, o[2], rb)
+            app.hit(x + 1, yy, w - 2, 1, lambda i=i, v=o[0]: (setattr(app, "popup", None), self.on_pick(v)))
+        if len(opts) > lh:
+            cv.put_right(x, y + h - 1, w - 2, f" {self.sel + 1}/{len(opts)} ", th.muted, bg)
+        elif not opts:
+            cv.put(x + 4, y + 2, "nothing matches", th.muted, bg)
+
+    def scroll(self, d):
+        self.sel = max(0, min(len(self.shown()) - 1, self.sel + d))
+
+
+class Dialog:
+    """A question with buttons; with timeout, the last button is chosen when time runs out."""
+
+    def __init__(self, title, text, buttons, timeout=None):
+        self.title, self.text, self.buttons = title, text, buttons
+        self.sel = 0
+        self.deadline = time.monotonic() + timeout if timeout else None
+
+    def key(self, app, k):
+        if k.key in ("left", "shift+tab", "h"):
+            self.sel = max(0, self.sel - 1)
+        elif k.key in ("right", "tab", "l"):
+            self.sel = min(len(self.buttons) - 1, self.sel + 1)
+        elif k.key in ("enter", "space"):
+            self.choose(app, self.sel)
+        elif k.key == "esc":
+            self.choose(app, len(self.buttons) - 1)
+
+    def choose(self, app, i):
+        app.dialog = None
+        self.buttons[i][1]()
+
+    def tick(self, app):
+        if self.deadline and time.monotonic() >= self.deadline:
+            self.choose(app, len(self.buttons) - 1)
+
+    def draw(self, app, cv):
+        th = app.theme
+        W, H = app.w, app.h
+        text = self.text
+        if self.deadline:
+            text += f"\n\nGoing back in {max(0, int(self.deadline - time.monotonic() + 0.99))} s."
+        w = min(W - 4, max(40, min(64, max(T.swidth(l) for l in text.split("\n")) + 6)))
+        lines = T.wrap(text, w - 4)
+        h = min(H - 2, len(lines) + 6)
+        x, y = (W - w) // 2, (H - h) // 2
+        cv.fill(x, y, w, h, th.card)
+        cv.box(x, y, w, h, th.accent, th.card, self.title, th.accent)
+        app.hit(0, 0, W, H, lambda: None)
+        for i, l in enumerate(lines[:h - 5]):
+            cv.put(x + 2, y + 2 + i, l, th.fg, th.card)
+        bx = x + w - 2
+        for i in range(len(self.buttons) - 1, -1, -1):
+            lab = f"  {self.buttons[i][0]}  "
+            bx -= T.swidth(lab)
+            on = i == self.sel or app.hovered(bx, y + h - 2, T.swidth(lab), 1)
+            cv.put(bx, y + h - 2, lab, th.accent_fg if on else th.fg, th.accent if on else th.bg_hl, T.BOLD)
+            app.hit(bx, y + h - 2, T.swidth(lab), 1, lambda i=i: self.choose(app, i))
+            bx -= 2
+
+
+class Prompt:
+    """Ask for a line of text (a name, a path, a password)."""
+
+    def __init__(self, title, text, on_ok, secret=False):
+        self.title, self.text, self.on_ok, self.secret = title, text, on_ok, secret
+        self.pos = len(text)
+
+    def tick(self, app):
+        pass
+
+    def key(self, app, k):
+        if k.key == "esc":
+            app.dialog = None
+        elif k.key == "enter":
+            app.dialog = None
+            if self.text.strip() or self.secret:
+                self.on_ok(self.text)
+        elif k.key == "backspace":
+            if self.pos:
+                self.text = self.text[:self.pos - 1] + self.text[self.pos:]
+                self.pos -= 1
+        elif k.key == "delete":
+            self.text = self.text[:self.pos] + self.text[self.pos + 1:]
+        elif k.key == "left":
+            self.pos = max(0, self.pos - 1)
+        elif k.key == "right":
+            self.pos = min(len(self.text), self.pos + 1)
+        elif k.key in ("home", "ctrl+a"):
+            self.pos = 0
+        elif k.key in ("end", "ctrl+e"):
+            self.pos = len(self.text)
+        elif k.key == "ctrl+u":
+            self.text, self.pos = self.text[self.pos:], 0
+        elif k.key == "tab" and not self.secret:   # complete a path
+            t = os.path.expanduser(self.text)
+            m = glob.glob(t + "*")
+            if len(m) == 1:
+                self.text = m[0] + ("/" if os.path.isdir(m[0]) else "")
+                self.pos = len(self.text)
+            elif m:
+                self.text = os.path.commonprefix(m)
+                self.pos = len(self.text)
+        elif k.char:
+            self.text = self.text[:self.pos] + k.char + self.text[self.pos:]
+            self.pos += 1
+
+    def paste(self, text):
+        t = text.replace("\n", " ")
+        self.text = self.text[:self.pos] + t + self.text[self.pos:]
+        self.pos += len(t)
+
+    def draw(self, app, cv):
+        th = app.theme
+        W, H = app.w, app.h
+        w = min(W - 4, 70)
+        h = 6
+        x, y = (W - w) // 2, (H - h) // 2
+        cv.fill(x, y, w, h, th.card)
+        cv.box(x, y, w, h, th.accent, th.card, self.title, th.accent)
+        app.hit(0, 0, W, H, lambda: None)
+        fw = w - 4
+        shown = "•" * len(self.text) if self.secret else self.text
+        off = max(0, self.pos - fw + 1)
+        cv.fill(x + 2, y + 2, fw, 1, th.bg_hl)
+        cv.put(x + 2, y + 2, shown[off:off + fw], th.fg, th.bg_hl)
+        app.cursor = (x + 2 + self.pos - off, y + 2)
+        app.cursor_shape = 6
+        hint = "Enter OK · Esc cancel" + ("" if self.secret else " · Tab completes a path")
+        cv.put(x + 2, y + 4, T.clip(hint, fw), th.muted, th.card)
+
+
+# --------------------------------------------------------------------------- pages
+
+class Page:
+    key = ""
+    name = ""
+    icon = ""
+    words = ""
+    embed = None          # a command: the page is that program
+    subtitle = ""
+
+    def __init__(self, app):
+        self.app = app
+        self.lv = ListView()
+        self.loaded = False
+
+    def load(self):
+        """Read the current settings (runs in a thread)."""
+
+    def items(self):
+        return []
+
+    def tools(self):
+        """Buttons above an embedded program: (label, callback)."""
+        return []
+
+    def draw_custom(self, cv, x, y, w, h):
+        """Pages that draw more than a list return the rows they used at the top."""
+        return 0
+
+    def command(self):
+        return self.embed
+
+    def missing(self):
+        """What to say when the program for this page is not installed (or None)."""
+        return None
+
+    def on_show(self):
+        pass
+
+    def on_key(self, k):
+        """Keys a page handles itself before the list does. True when taken."""
+        return False
+
+
+# ---- programs inside the page
+
+WIFI = bool(glob.glob("/sys/class/net/*/wireless"))
+
+
+class NetworkPage(Page):
+    key, name, icon = "network", "Wi-Fi & network", "󰖩"
+    words = "wifi wireless internet ethernet vpn hotspot airplane nmtui"
+    subtitle = "wifitui — pick a network and press c to connect"
+    mode = "wifi"
+    radio_on = None
+
+    def load(self):
+        if have("nmcli"):
+            self.radio_on = sh(["nmcli", "radio", "wifi"]).strip() == "enabled"
+
+    def command(self):
+        if self.mode == "nmtui" or not (have("wifitui") and WIFI):
+            self.subtitle = "nmtui — wired, VPN, hotspot, static addresses"
+            return "nmtui"
+        self.subtitle = "wifitui — pick a network: Enter / c connects, s scans, f forgets"
+        theme = os.path.join(HOME, ".config/wifitui/theme.toml")
+        return "wifitui --theme " + shlex.quote(theme) if os.path.isfile(theme) else "wifitui"
+
+    def missing(self):
+        return None if have("nmtui") or have("wifitui") else "NetworkManager's nmtui is not installed."
+
+    def tools(self):
+        t = []
+        if have("wifitui") and WIFI:
+            t.append(("Wi-Fi list", lambda: self.switch("wifi"), self.mode == "wifi"))
+            t.append(("All connections (nmtui)", lambda: self.switch("nmtui"), self.mode == "nmtui"))
+        if self.radio_on is not None and WIFI:
+            on = self.radio_on
+            t.append(("Wi-Fi: on" if on else "Wi-Fi: off", lambda: self.radio(not on), on))
+        return t
+
+    def switch(self, mode):
+        if mode != self.mode:
+            self.mode = mode
+            self.app.restart_embed(self)
+
+    def radio(self, on):
+        def work():
+            sh(["nmcli", "radio", "wifi", "on" if on else "off"])
+            self.load()
+        self.app.bg(work, lambda _: self.app.toast("Wi-Fi " + ("on" if on else "off")))
+
+
+class BluetoothPage(Page):
+    key, name, icon = "bluetooth", "Bluetooth", "󰂯"
+    words = "bluetooth headphones pair devices"
+    embed = "bluetui"
+    subtitle = "bluetui — Space pairs / connects, s scans, Tab switches panes"
+
+    def missing(self):
+        return None if have("bluetui") else ("bluetui is not installed (it comes with the bluetooth extra). "
+                                             "On a machine without Bluetooth there is nothing to set here.")
+
+
+class SoundPage(Page):
+    key, name, icon = "sound", "Sound", "󰕾"
+    words = "audio volume speakers headphones microphone output input mixer"
+    subtitle = "wiremix — ←→ volume, m mute, Tab / 1-5 tabs"
+
+    def command(self):
+        for m in ("wiremix", "pulsemixer", "alsamixer"):
+            if have(m):
+                self.subtitle = {"wiremix": "wiremix — ←→ volume, m mute, H/L tabs, Enter picks a device",
+                                 "pulsemixer": "pulsemixer — ←→ volume, m mute, Tab: output / input",
+                                 "alsamixer": "alsamixer — ↑↓ volume, M mute"}[m]
+                return m + " --tab output" if m == "wiremix" else m
+        return None
+
+    def missing(self):
+        return None if self.command() else "No mixer is installed (wiremix or pulsemixer)."
+
+    def devices(self, kind):
+        try:
+            data = json.loads(sh(["pactl", "-f", "json", "list", kind]) or "[]")
+        except ValueError:
+            return []
+        out = []
+        for d in data:
+            n = d.get("name", "")
+            if n.endswith(".monitor") or d.get("properties", {}).get("filter.smart") == "true":
+                continue
+            out.append((n, d.get("description", n)))
+        return out
+
+    def pick(self, kind):
+        sinks = kind == "sinks"
+        cur = sh(["pactl", "get-default-sink" if sinks else "get-default-source"]).strip()
+        opts = self.devices(kind)
+        if not opts:
+            self.app.toast("No devices found")
+            return
+
+        def done(dev):
+            def work():
+                subprocess.run(["pactl", "set-default-sink" if sinks else "set-default-source", dev])
+                lst = sh(["pactl", "list", "short", "sink-inputs" if sinks else "source-outputs"])
+                for line in lst.splitlines():
+                    sid = line.split("\t")[0]
+                    subprocess.run(["pactl", "move-sink-input" if sinks else "move-source-output", sid, dev],
+                                   stderr=subprocess.DEVNULL)
+            name = dict(opts).get(dev, dev)
+            self.app.bg(work, lambda _: self.app.toast(("Output: " if sinks else "Input: ") + name))
+        self.app.popup = Popup("Output device" if sinks else "Input device", opts, cur, done)
+
+    def music_folder(self):
+        cur = sh(["tux-music", "show"]).strip()
+        opts, seen = [], set()
+        for d in [cur, os.path.join(HOME, "Music")] + sorted(glob.glob("/media/*/Music") + glob.glob(f"/run/media/{os.environ.get('USER', '')}/*/Music")
+                                                          + glob.glob("/media/*") + glob.glob(f"/run/media/{os.environ.get('USER', '')}/*")):
+            if d and d not in seen and os.path.isdir(d):
+                seen.add(d)
+                opts.append((d, d.replace(HOME, "~")))
+        opts.append(("?", "Type a path…"))
+
+        def use(d):
+            if d == "?":
+                return self.app.ask("Music folder", cur or HOME, use)
+            d = os.path.expanduser(d)
+            self.app.job("Changing the music folder", ["tux-music", "folder", d], "Music folder: " + d.replace(HOME, "~"))
+        self.app.popup = Popup("Music folder (rmpc, Super+M)", opts, cur, use)
+
+    def tools(self):
+        if not have("pactl"):
+            return []
+        return [("Output device ▾", lambda: self.pick("sinks"), False),
+                ("Music folder ▾", self.music_folder, False),
+                ("Input device ▾", lambda: self.pick("sources"), False),
+                ("Restart audio", lambda: self.app.bg(lambda: sh(["tux-audio", "restart"], 20),
+                                                       lambda _: (self.app.toast("Audio restarted"), self.app.restart_embed(self))), False)]
+
+
+class MonitorPage(Page):
+    key, name, icon = "monitor", "System monitor", "󰄨"
+    words = "btop htop processes cpu memory tasks kill"
+    subtitle = "btop — f filter, k kill, Esc menu"
+
+    def command(self):
+        return "btop" if have("btop") else ("htop" if have("htop") else "top")
+
+
+# ---- displays
+
+class DisplaysPage(Page):
+    key, name, icon = "displays", "Displays", "󰍹"
+    words = "monitor screen resolution refresh rate scale rotation multi monitor mirror tv hdmi night light"
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.mons = []
+        self.cur = 0
+        self.pending = None
+
+    @property
+    def subtitle(self):
+        return "Changes apply at once; keep them within 15 s or they go back."
+
+    def load(self):
+        self.mons = self.read_hypr() if HYPR else self.read_xrandr()
+
+    # -- reading
+    def read_hypr(self):
+        out = []
+        for m in hypr_json("monitors all") or []:
+            sc = m.get("scale") or 1
+            w, h = m["width"], m["height"]
+            lw, lh = w / sc, h / sc
+            if m.get("transform", 0) % 2:
+                lw, lh = lh, lw
+            modes = []
+            for s in m.get("availableModes", []):
+                mm = re.match(r"(\d+)x(\d+)@([\d.]+)Hz", s)
+                if mm:
+                    modes.append((int(mm.group(1)), int(mm.group(2)), float(mm.group(3))))
+            out.append(dict(name=m["name"], desc=m.get("description") or m.get("model") or "",
+                            w=w, h=h, rate=m.get("refreshRate", 60.0), x=m["x"], y=m["y"], lw=lw, lh=lh,
+                            scale=sc, transform=m.get("transform", 0), disabled=m.get("disabled", False),
+                            vrr=bool(m.get("vrr")), mirror=m.get("mirrorOf", "none"), modes=modes,
+                            primary=m.get("focused", False)))
+        return out
+
+    def read_xrandr(self):
+        out, cur = [], None
+        rot = {"normal": 0, "left": 1, "inverted": 2, "right": 3}
+        for line in sh(["xrandr", "--query"]).splitlines():
+            m = re.match(r"^(\S+) (connected|disconnected)( primary)?( (\d+)x(\d+)\+(-?\d+)\+(-?\d+))?( (normal|left|inverted|right))?", line)
+            if m:
+                if m.group(2) != "connected":
+                    cur = None
+                    continue
+                cur = dict(name=m.group(1), desc="", w=int(m.group(5) or 0), h=int(m.group(6) or 0),
+                           x=int(m.group(7) or 0), y=int(m.group(8) or 0), rate=60.0, scale=1,
+                           transform=rot.get(m.group(10) or "normal", 0), disabled=m.group(4) is None,
+                           vrr=False, mirror="none", modes=[], primary=bool(m.group(3)))
+                cur["lw"], cur["lh"] = (cur["h"], cur["w"]) if cur["transform"] % 2 else (cur["w"], cur["h"])
+                out.append(cur)
+                continue
+            if cur is None:
+                continue
+            mm = re.match(r"^\s+(\d+)x(\d+)i?\s+(.*)", line)
+            if mm:
+                w, h = int(mm.group(1)), int(mm.group(2))
+                for r in re.finditer(r"([\d.]+)([ *])?([+ ])?", mm.group(3)):
+                    try:
+                        rate = float(r.group(1))
+                    except ValueError:
+                        continue
+                    cur["modes"].append((w, h, rate))
+                    if r.group(2) == "*":
+                        cur["rate"] = rate
+        return out
+
+    # -- the picture of the screens
+    def draw_custom(self, cv, x, y, w, h):
+        th = self.app.theme
+        mons = [m for m in self.mons if not m["disabled"]] or self.mons
+        if not self.mons:
+            cv.put(x + 1, y + 1, "No displays found." if (HYPR or X11) else "Not in a graphical session.", th.muted)
+            return 3
+        if len(self.mons) == 1 and h < 30:
+            return 0
+        y += 1
+        ph = min(10, max(5, h // 3))
+        minx = min(m["x"] for m in mons)
+        miny = min(m["y"] for m in mons)
+        maxx = max(m["x"] + m["lw"] for m in mons)
+        maxy = max(m["y"] + m["lh"] for m in mons)
+        sx = (w - 4) / max(1, maxx - minx)
+        sy = (ph - 1) / max(1, maxy - miny)
+        s = min(sx, sy * 2.1)
+        sy = s / 2.1
+        ox = x + (w - int((maxx - minx) * s)) // 2
+        for i, m in enumerate(self.mons):
+            if m["disabled"] and mons is not self.mons:
+                continue
+            rx = ox + int((m["x"] - minx) * s)
+            ry = y + int((m["y"] - miny) * sy)
+            rw = max(6, int(m["lw"] * s))
+            rh = max(3, int(m["lh"] * sy))
+            sel = i == self.cur
+            bg = th.accent if sel else th.bg_hl
+            fg = th.accent_fg if sel else th.fg
+            cv.fill(rx, ry, rw - 1, rh, bg)
+            cv.put_center(rx, ry + rh // 2 - (1 if rh > 3 else 0), rw - 1, m["name"], fg, bg, T.BOLD)
+            if rh > 3:
+                cv.put_center(rx, ry + rh // 2, rw - 1, f"{m['w']}×{m['h']}", fg, bg)
+            self.app.hit(rx, ry, rw, rh, lambda i=i: self.select(i))
+        return ph + 2
+
+    def select(self, i):
+        self.cur = i
+        self.lv.sel = 0
+
+    # -- the list
+    def items(self):
+        if not self.mons:
+            return [Item("No displays found", "info")]
+        self.cur = min(self.cur, len(self.mons) - 1)
+        m = self.mons[self.cur]
+        it = []
+        if len(self.mons) > 1:
+            it.append(Item("Display", "choice", value=self.cur,
+                           options=[(i, f"{x['name']}  {x['desc']}".strip()) for i, x in enumerate(self.mons)],
+                           on=self.select, icon="󰍹"))
+        else:
+            it.append(Item(m["name"], "info", value=m["desc"], icon="󰍹"))
+        if len(self.mons) > 1:
+            it.append(Item("Use this display", "toggle", value=not m["disabled"],
+                           on=lambda v: self.change(disabled=not v)))
+        if not m["disabled"]:
+            sizes = []
+            for w, h, _ in m["modes"]:
+                if (w, h) not in sizes:
+                    sizes.append((w, h))
+            it.append(Item("Resolution", "choice", value=(m["w"], m["h"]),
+                           options=[(s, f"{s[0]} × {s[1]}" + (f"  ({ratio(*s)})" if ratio(*s) else "")) for s in sizes],
+                           on=lambda s: self.change(w=s[0], h=s[1], rate=max([r for w, h, r in m["modes"] if (w, h) == s] or [60.0]))))
+            rates = sorted({r for w, h, r in m["modes"] if (w, h) == (m["w"], m["h"])}, reverse=True)
+            if rates:
+                cur = min(rates, key=lambda r: abs(r - m["rate"]))
+                it.append(Item("Refresh rate", "choice", value=cur, options=[(r, f"{r:.2f} Hz") for r in rates],
+                               on=lambda r: self.change(rate=r)))
+            if HYPR:
+                scales = [1, 1.25, 1.333333, 1.5, 1.6, 1.75, 2, 2.5, 3]
+                cur = min(scales, key=lambda s: abs(s - m["scale"]))
+                it.append(Item("Scale", "choice", value=cur,
+                               options=[(s, f"{round(s * 100)} %") for s in scales], on=lambda s: self.change(scale=s),
+                               desc="Bigger text and windows on high-resolution screens."))
+            it.append(Item("Rotation", "choice", value=m["transform"],
+                           options=[(0, "Normal"), (1, "90° (portrait)"), (2, "180° (upside down)"), (3, "270° (portrait)")],
+                           on=lambda t: self.change(transform=t)))
+            others = [o for o in self.mons if o is not m and not o["disabled"]]
+            if others:
+                opts = [("keep", "Where it is now")]
+                for o in others:
+                    opts += [(("right", o["name"]), f"Right of {o['name']}"), (("left", o["name"]), f"Left of {o['name']}"),
+                             (("above", o["name"]), f"Above {o['name']}"), (("below", o["name"]), f"Below {o['name']}"),
+                             (("mirror", o["name"]), f"Same picture as {o['name']} (mirror)")]
+                cur = ("mirror", m["mirror"]) if m["mirror"] not in ("none", "", None) else "keep"
+                it.append(Item("Position", "choice", value=cur, options=opts, on=self.place))
+            if HYPR:
+                it.append(Item("Variable refresh rate (VRR)", "toggle", value=m["vrr"], on=lambda v: self.change(vrr=v),
+                               desc="Smoother games on FreeSync / G-Sync monitors."))
+            if X11 and len(self.mons) > 1:
+                it.append(Item("Main display", "toggle", value=m["primary"], on=lambda v: self.change(primary=v)))
+        if X11:
+            it.append(Item("When a TV or monitor is plugged in", "header"))
+            it.append(Item("Show", "choice", value=state_get("EXTERNAL_DISPLAY", "mirror") or "mirror",
+                           options=[("mirror", "The same picture (mirror)"), ("extend", "Extra space, right of this one"),
+                                    ("tv", "Only the external screen")],
+                           on=self.set_external, desc="tux-display switches by itself when a cable goes in or out."))
+        it.append(Item("More", "header"))
+        it.append(Item("Night light", "toggle", value=os.path.exists(nightlight_flag()),
+                       on=lambda v: self.app.bg(lambda: sh(["tux-nightlight", "on" if v else "off"]), lambda _: None),
+                       desc="Warmer colours in the evening (also Super+N / Super+Shift+N)."))
+        if HYPR:
+            it.append(Item("Saved in", "info", value="~/.config/hypr/local.d/50-displays.lua"))
+        return it
+
+    def set_external(self, v):
+        state_set("EXTERNAL_DISPLAY", v)
+        self.app.bg(lambda: sh(["tux-display", v], 15), lambda _: (self.app.toast("External screens: " + v), self.reload()))
+
+    def reload(self):
+        self.app.bg(self.load, lambda _: None)
+
+    def place(self, v):
+        m = self.mons[self.cur]
+        if v == "keep":
+            if m["mirror"] not in ("none", "", None):
+                self.change(mirror=None)
+            return
+        how, name = v
+        o = next((x for x in self.mons if x["name"] == name), None)
+        if not o:
+            return
+        if how == "mirror":
+            self.change(mirror=name)
+            return
+        x, y = {"right": (o["x"] + o["lw"], o["y"]), "left": (o["x"] - m["lw"], o["y"]),
+                "above": (o["x"], o["y"] - m["lh"]), "below": (o["x"], o["y"] + o["lh"])}[how]
+        self.change(x=int(x), y=int(y), mirror=None)
+
+    # -- applying, with a way back
+    def spec(self, m):
+        return dict(m)
+
+    def change(self, **kw):
+        before = [dict(x) for x in self.mons]
+        m = self.mons[self.cur]
+        new = dict(m)
+        new.update(kw)
+        if "w" in kw and "rate" not in kw:
+            rates = [r for w, h, r in m["modes"] if (w, h) == (new["w"], new["h"])]
+            new["rate"] = max(rates) if rates else new["rate"]
+        if not self.apply(new):
+            return
+        self.app.toast("Applying…")
+
+        def confirm(_):
+            self.load()
+
+            def keep():
+                self.save()
+                self.app.toast("Display settings kept")
+
+            def revert():
+                self.apply(before[self.cur], all_before=before)
+                self.app.after(1.0, self.reload)
+                self.app.toast("Back to the previous settings")
+            self.app.dialog = Dialog("Keep these display settings?",
+                                     "Does everything look right?", [("Keep", keep), ("Go back", revert)], timeout=15)
+        self.app.bg(lambda: time.sleep(1.2), confirm)
+
+    def apply(self, m, all_before=None):
+        if HYPR:
+            if m.get("disabled"):
+                spec = {"output": m["name"], "disabled": True}
+            else:
+                spec = {"output": m["name"], "mode": f"{m['w']}x{m['h']}@{m['rate']:.2f}",
+                        "position": f"{int(m['x'])}x{int(m['y'])}", "scale": round(m["scale"], 6),
+                        "transform": int(m["transform"]), "vrr": 1 if m.get("vrr") else 0}
+                if m.get("mirror") and m["mirror"] != "none":
+                    spec["mirror"] = m["mirror"]
+            r = hypr("eval hl.monitor(" + lua_table(spec) + ")").strip()
+            if r != "ok":
+                self.app.toast("Hyprland said: " + r[:120], error=True)
+                return False
+            return True
+        if X11:
+            rot = ["normal", "left", "inverted", "right"][int(m["transform"]) % 4]
+            cmd = ["xrandr", "--output", m["name"]]
+            if m.get("disabled"):
+                cmd.append("--off")
+            elif m.get("mirror") and m["mirror"] != "none":
+                cmd += ["--mode", f"{m['w']}x{m['h']}", "--same-as", m["mirror"], "--rotate", rot]
+            else:
+                cmd += ["--mode", f"{m['w']}x{m['h']}", "--rate", f"{m['rate']:.2f}",
+                        "--pos", f"{int(m['x'])}x{int(m['y'])}", "--rotate", rot]
+                if m.get("primary"):
+                    cmd.append("--primary")
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode:
+                self.app.toast("xrandr: " + (r.stderr.strip() or "failed")[:120], error=True)
+                return False
+            return True
+        return False
+
+    def save(self):
+        if HYPR:
+            path = os.path.join(HOME, ".config/hypr/local.d/50-displays.lua")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            lines = ["-- Written by tux-settings → Displays. Change it there, edit it here, or delete this",
+                     "-- file to go back to automatic (every screen at its best mode, side by side).", ""]
+            for m in self.read_hypr():
+                if m["disabled"]:
+                    spec = {"output": m["name"], "disabled": True}
+                else:
+                    spec = {"output": m["name"], "mode": f"{m['w']}x{m['h']}@{m['rate']:.2f}",
+                            "position": f"{int(m['x'])}x{int(m['y'])}", "scale": round(m["scale"], 6),
+                            "transform": int(m["transform"])}
+                    if m["vrr"]:
+                        spec["vrr"] = 1
+                    if m["mirror"] not in ("none", "", None):
+                        spec["mirror"] = m["mirror"]
+                lines.append("hl.monitor(" + lua_table(spec) + ")")
+            with open(path, "w") as f:
+                f.write("\n".join(lines) + "\n")
+        elif X11:
+            if have("autorandr"):
+                subprocess.run(["autorandr", "--save", "tuxcraft", "--force"], capture_output=True)
+            else:
+                self.app.toast("Kept for this session (install autorandr to keep it after a restart)")
+
+
+def ratio(w, h):
+    from math import gcd
+    g = gcd(w, h)
+    r = f"{w // g}:{h // g}"
+    return {"8:5": "16:10", "64:27": "21:9", "43:18": "21:9", "12:5": "21:9"}.get(r, r if len(r) <= 5 else "")
+
+
+def nightlight_flag():
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "tux-nightlight")
+
+
+# ---- appearance
+
+def theme_files():
+    seen = {}
+    for d in (share_path("themes"), os.path.join(HOME, ".config/tuxcraft/themes")):
+        for f in sorted(glob.glob(os.path.join(d, "*.theme"))):
+            seen[os.path.basename(f)[:-6]] = f
+    return seen
+
+
+def theme_swatch(path):
+    try:
+        with open(path) as f:
+            p = T.parse_palette(f.read())
+    except OSError:
+        return []
+    return [T.hex2rgb(p[k]) for k in ("bg", "fg", "accent", "red", "yellow", "blue", "magenta") if k in p]
+
+
+class AppearancePage(Page):
+    key, name, icon = "appearance", "Appearance", "󰏘"
+    words = "theme colours colors dark light font size cursor overview transparency compositor picom"
+    subtitle = "One palette for every app: bar, borders, terminal, menus, GTK and Qt, cursor."
+
+    def load(self):
+        self.current = sh(["tux-theme", "current"]).strip()
+        self.picom_on = bool(sh(["pgrep", "-u", str(os.getuid()), "-x", "picom"]).strip()) if X11 else False
+        self.themes = theme_files()
+        self.swatches = {k: theme_swatch(v) for k, v in self.themes.items()}
+        self.fonts = []
+        for line in sh(["tux-font", "list"]).splitlines():
+            mm = re.match(r"(\S+)\s+(.+?)\s{2,}(.*)", line)
+            if mm:
+                self.fonts.append((mm.group(1), mm.group(2), mm.group(3)))
+        self.cursors = ["auto"]
+        for d in (os.path.join(HOME, ".local/share/icons"), os.path.join(HOME, ".icons"), "/usr/share/icons", "/usr/local/share/icons"):
+            for c in sorted(glob.glob(os.path.join(d, "*/cursors"))):
+                n = os.path.basename(os.path.dirname(c))
+                if n not in self.cursors and n not in ("default", "tuxcraft-cursors"):
+                    self.cursors.append(n)
+
+    def items(self):
+        if not self.loaded:
+            return [Item("Reading themes…", "info")]
+        a = self.app
+        cur_theme = state_get("THEME") or self.current
+        font = state_get("FONT")
+        it = [Item("Colours", "header"),
+              Item("Colour theme", "choice", value=cur_theme, icon="󰏘",
+                   options=[(k, k.replace("-", " ").title() if k != "wal" else "From the wallpaper (wal)",
+                             self.swatches.get(k)) for k in self.themes],
+                   on=lambda v: a.job(f"Switching to {v}", ["tux-theme", "set", v], f"Theme: {v}"),
+                   swatch=self.swatches.get(cur_theme, []),
+                   desc="Every app switches together. Super+Ctrl+T does the same from anywhere."),
+              Item("Text", "header")]
+        fk = next((k for k, fam, _ in self.fonts if fam == font), font)
+        it.append(Item("Font", "choice", value=fk, icon="󰛖",
+                       options=[(k, f"{fam}  —  {d}") for k, fam, d in self.fonts] or [(font, font)],
+                       on=lambda v: a.job("Changing the font (may download it)", ["tux-font", "set", v], "Font changed")))
+        size = int(state_get("FONT_SIZE", "12") or 12)
+        it.append(Item("Font size", "step", value=size, icon="󰛂",
+                       data=("FONT_SIZE", 8, 24, lambda n: a.job("Changing the font size", ["tux-font", "size", str(n)], f"Font size {n}"))))
+        it.append(Item("Pointer & effects", "header"))
+        cur = state_get("CURSOR", "auto") or "auto"
+        it.append(Item("Mouse cursor", "choice", value=cur, icon="󰇀",
+                       options=[(c, "Matches the theme (recoloured)" if c == "auto" else c) for c in self.cursors],
+                       on=self.set_cursor))
+        alpha = state_get("OVERVIEW_ALPHA", "80") or "80"
+        steps = [("00", "Fully see-through"), ("40", "Mostly see-through"), ("80", "Half (default)"),
+                 ("c0", "Mostly solid"), ("ff", "Solid")]
+        cur = min(steps, key=lambda s: abs(int(s[0], 16) - int(alpha, 16) if re.fullmatch(r"[0-9a-fA-F]{2}", alpha) else 0))[0]
+        it.append(Item("Workspace overview background", "choice", value=cur, icon="󰕰", options=steps,
+                       on=lambda v: (state_set("OVERVIEW_ALPHA", v), a.toast("Overview background changed"))))
+        if X11:
+            it.append(Item("Compositor (shadows, blur, see-through)", "toggle", value=self.picom_on, icon="󰹑", on=self.picom))
+        return it
+
+    def set_cursor(self, v):
+        state_set("CURSOR", v)
+        self.app.job("Changing the cursor", ["tux-theme", "apply"], "Cursor: " + v)
+
+    def picom(self, on):
+        if not on:
+            sh(["pkill", "-x", "picom"])
+        else:
+            conf = os.path.join(HOME, ".config/picom/dwm.conf")
+            env = "__GL_MaxFramesAllowed=1 "
+            spawn(env + ("picom --config " + shlex.quote(conf) if os.path.exists(conf) else "picom"))
+        self.picom_on = on
+
+
+# ---- wallpaper
+
+WALLDIR = os.path.join(HOME, "Pictures/Wallpapers")
+IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif")
+
+
+class WallpaperPage(Page):
+    key, name, icon = "wallpaper", "Wallpaper", "󰸉"
+    words = "background picture image wal colours from wallpaper"
+    subtitle = "Enter uses the picture, c uses it with colours made from it."
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.files = []
+        self.preview = {}      # (path, w, h) -> rows of cells
+        self.want = None
+
+    def load(self):
+        theme = state_get("THEME") or "default"
+        files = []
+        own = os.path.join(WALLDIR, theme)
+        for d in [own] + sorted(glob.glob(os.path.join(WALLDIR, "*"))):
+            if not os.path.isdir(d):
+                continue
+            for f in sorted(os.listdir(d)):
+                p = os.path.join(d, f)
+                if f.lower().endswith(IMG_EXT) and p not in [x for x, _ in files]:
+                    files.append((p, os.path.basename(d)))
+        for f in sorted(os.listdir(WALLDIR)) if os.path.isdir(WALLDIR) else []:
+            p = os.path.join(WALLDIR, f)
+            if f.lower().endswith(IMG_EXT):
+                files.append((p, "Wallpapers"))
+        self.files = files
+
+    def items(self):
+        a = self.app
+        it = [Item("Another one from this theme", "action", icon="󰑓",
+                   on=lambda: a.job("Changing the wallpaper", ["tux-wallpaper", "random"], "New wallpaper", after=self.reload)),
+              Item("A gradient in the theme's colours", "action", icon="󰸌",
+                   on=lambda: a.job("Making a gradient", ["tux-wallpaper", "theme"], "Gradient wallpaper", after=self.reload)),
+              Item("Colour theme from this wallpaper", "action", icon="󰏘",
+                   on=lambda: a.job("Making colours from the wallpaper", ["tux-wallpaper", "colors"], "Colours from the wallpaper")),
+              Item("Open the wallpaper folder", "action", icon="󰉋",
+                   on=lambda: (os.makedirs(WALLDIR, exist_ok=True), spawn(["xdg-open", WALLDIR])))]
+        cur = state_get("WALLPAPER")
+        group = None
+        for p, g in self.files:
+            if g != group:
+                it.append(Item(g.replace("-", " "), "header"))
+                group = g
+            it.append(Item(os.path.splitext(os.path.basename(p))[0].replace("-", " "), "entry",
+                           value="● in use" if os.path.realpath(p) == os.path.realpath(cur or "/nonexistent") else "",
+                           data=p, on=lambda p=p: self.use(p, False)))
+        if not self.files:
+            it.append(Item(f"No pictures in {WALLDIR.replace(HOME, '~')} yet", "info"))
+        return it
+
+    def use(self, p, colours):
+        cmd = ["tux-wallpaper", "set", p] + ([] if colours else ["--keep-colours"])
+        self.app.job("Setting the wallpaper" + (" and its colours" if colours else ""), cmd,
+                     "Wallpaper set" + (" with its colours" if colours else ""), after=self.reload)
+
+    def reload(self):
+        self.app.bg(self.load, lambda _: None)
+
+    def selected_file(self):
+        its = self.items()
+        if 0 <= self.lv.sel < len(its) and its[self.lv.sel].kind == "entry":
+            return its[self.lv.sel].data
+        cur = state_get("WALLPAPER")
+        return cur if cur and os.path.isfile(cur) else None
+
+    def on_key(self, k):
+        if k.key == "c":
+            f = self.selected_file()
+            if f:
+                self.use(f, True)
+            return True
+        return False
+
+    def draw_side(self, cv, x, y, w, h):
+        """The preview, drawn with half blocks (two pixels per cell)."""
+        th = self.app.theme
+        f = self.selected_file()
+        if not f:
+            return
+        pw, ph = w - 2, h - 4
+        if pw < 8 or ph < 4:
+            return
+        cell = T.cell_pixels(self.app.fd_out) if T.KITTY else None
+        key = (f, pw, ph, cell)
+        rows = self.preview.get(key)
+        if rows is None and self.want != key:
+            self.want = key
+            if len(self.preview) > 40:
+                self.preview.clear()
+            work = (lambda: render_png(f, pw, ph, cell)) if cell else (lambda: render_image(f, pw, ph))
+            self.app.bg(work, lambda r, key=key: self.preview.__setitem__(key, r))
+        name = os.path.basename(f)
+        cv.put(x + 1, y, T.clip(name, w - 2), th.fg, None, T.BOLD)
+        if isinstance(rows, tuple):   # kitty: the real picture, sharp
+            png, cols, rws = rows
+            ox, oy = x + 1 + (pw - cols) // 2, y + 1 + (ph - rws) // 2
+            if not (self.app.popup or self.app.dialog):   # pictures sit above the text
+                self.app.image(png, ox, oy, cols, rws)
+            self.app.hit(ox, oy, cols, rws, lambda: self.use(f, False))
+        elif rows:
+            oy = y + 1 + (ph - len(rows)) // 2
+            ox = x + 1 + (pw - (len(rows[0]) if rows else 0)) // 2
+            for i, row in enumerate(rows):
+                line = cv.rows[oy + i] if 0 <= oy + i < cv.h else None
+                if line is None:
+                    continue
+                for j, (top, bot) in enumerate(row):
+                    xx = ox + j
+                    if cv.clips[-1][0] <= xx < cv.clips[-1][0] + cv.clips[-1][2]:
+                        line[xx] = ("▀", top, bot, 0)
+            self.app.hit(ox, oy, len(rows[0]), len(rows), lambda: self.use(f, False))
+        elif rows is None:
+            cv.put(x + 1, y + 2, "loading preview…", th.muted)
+        else:
+            cv.put(x + 1, y + 2, "no preview (python3-pillow)", th.muted)
+        by = y + h - 2
+        bx = x + 1
+        for label, colours in (("Use", False), ("Use with its colours", True)):
+            lab = f" {label} "
+            hov = self.app.hovered(bx, by, T.swidth(lab), 1)
+            cv.put(bx, by, lab, th.accent_fg if (hov or not colours) else th.fg,
+                   th.accent if (hov or not colours) else th.bg_hl, T.BOLD)
+            self.app.hit(bx, by, T.swidth(lab), 1, lambda c=colours: self.use(f, c))
+            bx += T.swidth(lab) + 2
+
+
+def render_png(path, cols, rows, cell):
+    """A PNG of the picture at the screen's own pixel size for cols × rows cells (kitty)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return []
+    cw, ch = cell
+    try:
+        im = Image.open(path)
+        im.draft("RGB", (int(cols * cw), int(rows * ch)))
+        im = im.convert("RGB")
+    except Exception:   # noqa: BLE001
+        return []
+    iw, ih = im.size
+    s = min(cols * cw / iw, rows * ch / ih)
+    pw, ph = max(1, int(iw * s)), max(1, int(ih * s))
+    im = im.resize((pw, ph), Image.LANCZOS)
+    tc, tr = max(1, round(pw / cw)), max(1, round(ph / ch))
+    d = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "tux-settings")
+    os.makedirs(d, exist_ok=True)
+    import hashlib
+    out = os.path.join(d, hashlib.sha1(f"{path}:{pw}x{ph}".encode()).hexdigest()[:16] + ".png")
+    if not os.path.exists(out):
+        im.save(out + ".tmp.png", optimize=False, compress_level=1)
+        os.replace(out + ".tmp.png", out)
+    return (out, tc, tr)
+
+
+def render_image(path, w, h):
+    try:
+        from PIL import Image
+    except ImportError:
+        return []
+    try:
+        im = Image.open(path)
+        im.draft("RGB", (w * 4, h * 8))
+        im = im.convert("RGB")
+    except Exception:   # noqa: BLE001
+        return []
+    iw, ih = im.size
+    s = min(w / iw, (h * 2) / ih)
+    tw, tht = max(1, int(iw * s)), max(2, int(ih * s) // 2 * 2)
+    im = im.resize((tw, tht), Image.LANCZOS)
+    px = im.load()
+    return [[(px[x, y], px[x, y + 1]) for x in range(tw)] for y in range(0, tht, 2)]
+
+
+# ---- default apps
+
+def desktop_entries():
+    dirs = [os.path.join(HOME, ".local/share/applications")]
+    for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"):
+        dirs.append(os.path.join(d, "applications"))
+    out = {}
+    for d in dirs:
+        for f in glob.glob(os.path.join(d, "**/*.desktop"), recursive=True):
+            did = os.path.relpath(f, d).replace("/", "-")
+            if did in out:
+                continue
+            e = {"id": did, "Name": did, "MimeType": [], "NoDisplay": False}
+            try:
+                with open(f, errors="replace") as fh:
+                    sect = None
+                    for line in fh:
+                        line = line.strip()
+                        if line.startswith("["):
+                            sect = line
+                            continue
+                        if sect != "[Desktop Entry]" or "=" not in line:
+                            continue
+                        k, v = line.split("=", 1)
+                        if k == "Name":
+                            e["Name"] = v
+                        elif k == "MimeType":
+                            e["MimeType"] = [m for m in v.split(";") if m]
+                        elif k in ("NoDisplay", "Hidden") and v.lower() == "true":
+                            e["NoDisplay"] = True
+                        elif k == "Exec":
+                            e["Exec"] = v
+            except OSError:
+                continue
+            out[did] = e
+    return out
+
+
+def mime_default(mime):
+    files = [os.path.join(HOME, ".config/mimeapps.list"), "/etc/xdg/mimeapps.list",
+             os.path.join(HOME, ".local/share/applications/mimeapps.list"),
+             "/usr/local/share/applications/mimeapps.list", "/usr/share/applications/mimeapps.list"]
+    for f in files:
+        try:
+            with open(f) as fh:
+                sect = None
+                for line in fh:
+                    line = line.strip()
+                    if line.startswith("["):
+                        sect = line
+                    elif sect == "[Default Applications]" and line.startswith(mime + "="):
+                        v = line.split("=", 1)[1].split(";")[0]
+                        if v:
+                            return v
+        except OSError:
+            continue
+    return None
+
+
+APP_KINDS = [
+    ("browser", "Web browser", "󰖟", ["x-scheme-handler/http", "x-scheme-handler/https", "text/html"]),
+    ("files", "Files", "󰉋", ["inode/directory"]),
+    ("text", "Text editor", "󰷈", ["text/plain"]),
+    ("image", "Pictures", "󰋩", ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml"]),
+    ("video", "Videos", "󰕧", ["video/mp4", "video/x-matroska", "video/webm", "video/quicktime", "video/x-msvideo"]),
+    ("audio", "Music", "󰎆", ["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-wav", "audio/mp4"]),
+    ("pdf", "PDF documents", "󰈦", ["application/pdf"]),
+    ("archive", "Archives", "󰗄", ["application/zip", "application/x-tar", "application/x-7z-compressed",
+                                    "application/gzip", "application/x-compressed-tar"]),
+    ("mail", "Email", "󰇮", ["x-scheme-handler/mailto"]),
+]
+
+
+class AppsPage(Page):
+    key, name, icon = "apps", "Default apps", "󰀻"
+    words = "default applications browser terminal file manager editor pdf video music open with mime"
+    subtitle = "What opens links, files and folders."
+
+    def load(self):
+        self.entries = desktop_entries()
+        self.defaults = {k: mime_default(m[0]) for k, _, _, m in APP_KINDS}
+
+    def items(self):
+        if not self.loaded:
+            return [Item("Looking for apps…", "info")]
+        it = [Item("Terminal", "header")]
+        terms = [t for t in ("kitty", "st", "alacritty", "foot") if have(t)]
+        cur = state_get("TERMINAL", "kitty") or "kitty"
+        it.append(Item("Terminal", "choice", value=cur, icon="󰆍",
+                       options=[(t, {"kitty": "kitty (images, fast tabs)", "st": "st (light, sixel images)",
+                                     "alacritty": "Alacritty", "foot": "foot (Wayland)"}[t]) for t in terms],
+                       on=lambda v: (state_set("TERMINAL", v), self.app.toast(f"Terminal: {v} (new windows)")),
+                       desc="Super+Enter and every terminal window from now on."))
+        it.append(Item("Opens with", "header"))
+        for key, label, icon, mimes in APP_KINDS:
+            cands = [e for e in self.entries.values() if any(m in e["MimeType"] for m in mimes)]
+            cands.sort(key=lambda e: (e["NoDisplay"], e["Name"].lower()))
+            seen, opts = set(), []
+            for e in cands:
+                if e["Name"] in seen and e["NoDisplay"]:
+                    continue
+                seen.add(e["Name"])
+                opts.append((e["id"], e["Name"]))
+            cur = self.defaults.get(key)
+            if cur and cur not in [o[0] for o in opts]:
+                opts.insert(0, (cur, self.entries.get(cur, {}).get("Name", cur)))
+            if not opts:
+                continue
+            it.append(Item(label, "choice", value=cur, icon=icon, options=opts,
+                           on=lambda v, key=key, mimes=mimes, label=label: self.set_default(key, mimes, v, label)))
+        return it
+
+    def set_default(self, key, mimes, did, label):
+        def work():
+            subprocess.run(["xdg-mime", "default", did] + mimes, capture_output=True)
+            if key == "browser":
+                subprocess.run(["xdg-settings", "set", "default-web-browser", did], capture_output=True)
+                ex = self.entries.get(did, {}).get("Exec", "")
+                cmd = os.path.basename(ex.split()[0]) if ex else did[:-8]
+                if cmd in ("env", "flatpak"):
+                    cmd = did[:-8]
+                state_set("BROWSER", cmd)
+            self.load()
+        self.app.bg(work, lambda _: self.app.toast(f"{label}: {self.entries.get(did, {}).get('Name', did)}"))
+
+
+# ---- desktop, keyboard, power, privacy, updates, about
+
+class DesktopPage(Page):
+    key, name, icon = "desktop", "Desktop & windows", "󰕰"
+    words = "hot corner overview layout dwindle master scrolling windows workspaces"
+    subtitle = "How the desktop behaves."
+    layout = "dwindle"
+
+    def load(self):
+        if HYPR:
+            self.layout = (hypr_json("getoption general:layout") or {}).get("str", "dwindle")
+
+    def items(self):
+        a = self.app
+        hc = state_get("HOT_CORNER", "1") not in ("0", "off", "no", "false")
+        it = [Item("Hot corner", "toggle", value=hc, icon="󰘖", on=self.hot_corner,
+                   desc="Rest the mouse in the top-left corner for half a second to see every workspace.")]
+        if HYPR:
+            it.append(Item("Window layout", "choice", value=self.layout, icon="󰕴",
+                           options=[("dwindle", "Dwindle: each new window splits the focused one"),
+                                    ("master", "Master: one big window, the rest stacked"),
+                                    ("scrolling", "Scrolling: side by side on an endless strip")],
+                           on=self.set_layout))
+        it.append(Item("Workspace overview", "action", icon="󰕰", on=lambda: spawn(["tux-overview"]),
+                       desc="Super+Space; Alt+Tab goes back to the last workspace."))
+        it.append(Item("Apps that start by themselves", "action", icon="󰐊",
+                       on=lambda: a.run_in_page(self, "${EDITOR:-nano} " + shlex.quote(autostart_dir()) + "/", "autostart folder"),
+                       desc="~/.config/autostart: .desktop files there start at login."))
+        return it
+
+    def set_layout(self, v):
+        hypr("eval hl.config({ general = { layout = " + lua_str(v) + " } })")
+        self.layout = v
+        self.app.toast(f"Layout: {v} (until you log out; Super+Ctrl+L too)")
+
+    def hot_corner(self, on):
+        state_set("HOT_CORNER", "1" if on else "0")
+        sh(["pkill", "-u", str(os.getuid()), "-f", "tux-hotcorner"])
+        if on:
+            spawn(["tux-hotcorner"])
+        self.app.toast("Hot corner " + ("on" if on else "off"))
+
+
+def autostart_dir():
+    d = os.path.join(HOME, ".config/autostart")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+class KeysPage(Page):
+    key, name, icon = "keyboard", "Keyboard shortcuts", "󰌌"
+    words = "keys shortcuts keybindings hotkeys super"
+    subtitle = "Type to search. Your own: ~/.config/hypr/local.d (Hyprland), dwm's config.h (dwm)."
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.filter = ""
+        self.keys = []
+
+    def load(self):
+        lines = []
+        if HYPR:
+            for f in [os.path.join(HOME, ".config/hypr/hyprland.lua")] + sorted(glob.glob(os.path.join(HOME, ".config/hypr/local.d/*.lua"))):
+                try:
+                    lines += [l[4:].rstrip("\n") for l in open(f) if l.startswith("--: ")]
+                except OSError:
+                    pass
+        else:
+            f = os.path.join(HOME, ".config/tuxcraft/wm/dwm-keys")
+            if not os.path.exists(f):
+                f = share_path("dotfiles/.config/tuxcraft/wm/dwm-keys")
+            try:
+                lines = [l[3:].rstrip("\n") for l in open(f) if l.startswith("#: ")]
+            except OSError:
+                pass
+        self.keys = []
+        for l in lines:
+            m = re.match(r"(.+?)\s{2,}(.*)", l)
+            self.keys.append((m.group(1), m.group(2)) if m else (l, ""))
+
+    def items(self):
+        f = self.filter.lower()
+        it = []
+        if self.filter:
+            it.append(Item(f"Search: {self.filter}", "info", value="Esc clears"))
+        for k, d in self.keys:
+            if f and f not in k.lower() and f not in d.lower():
+                continue
+            it.append(Item(d, "entry", value=k))
+        if not self.keys:
+            it.append(Item("No key list found", "info"))
+        return it
+
+    def on_key(self, k):
+        if k.key == "backspace" and self.filter:
+            self.filter = self.filter[:-1]
+            return True
+        if k.key == "esc" and self.filter:
+            self.filter = ""
+            return True
+        if k.char and k.key != "space":
+            self.filter += k.char
+            self.lv.sel = 0
+            return True
+        return False
+
+
+class PowerPage(Page):
+    key, name, icon = "power", "Power", "󰂄"
+    words = "battery power profile performance saver lock screen idle blank sleep suspend shutdown"
+    subtitle = "Battery, power profile, screen lock."
+
+    def load(self):
+        self.bat = []
+        for b in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+            try:
+                cap = open(os.path.join(b, "capacity")).read().strip()
+                st = open(os.path.join(b, "status")).read().strip()
+                self.bat.append((os.path.basename(b), cap, st))
+            except OSError:
+                pass
+        self.profiles, self.profile = [], None
+        if have("powerprofilesctl"):
+            out = sh(["powerprofilesctl", "list"])
+            self.profiles = re.findall(r"^[ *]*([a-z-]+):$", out, re.M)
+            self.profile = sh(["powerprofilesctl", "get"]).strip()
+
+    def items(self):
+        a = self.app
+        it = []
+        for name, cap, st in getattr(self, "bat", []):
+            icon = "󰂄" if st == "Charging" else ("󰁹" if int(cap or 0) > 80 else "󰁾" if int(cap or 0) > 30 else "󰁺")
+            it.append(Item("Battery" if len(self.bat) == 1 else name, "info", value=f"{cap} %  ·  {st.lower()}", icon=icon))
+        if getattr(self, "profiles", None):
+            names = {"performance": "Performance — fastest, louder fans", "balanced": "Balanced",
+                     "power-saver": "Power saver — longest battery"}
+            it.append(Item("Power profile", "choice", value=self.profile, icon="󰾅",
+                           options=[(p, names.get(p, p)) for p in self.profiles],
+                           on=lambda v: a.bg(lambda: (sh(["powerprofilesctl", "set", v]), self.load()),
+                                             lambda _: a.toast("Power profile: " + v))))
+        if getattr(self, "bat", None):
+            it.append(Item("Battery saver when unplugged", "toggle", icon="󰂃",
+                           value=state_get("BATTERY_SAVER", "on") not in ("off", "0", "no"),
+                           on=lambda v: (state_set("BATTERY_SAVER", "on" if v else "off"),
+                                         a.bg(lambda: sh(["tux-battery", "restart"]), lambda _: None)),
+                           desc="Switches to power saver when the charger comes out, and back."))
+        it.append(Item("Screen", "header"))
+        mins = state_get("IDLE_LOCK_MIN", "10") or "10"
+        it.append(Item("Lock the screen after", "choice", value=mins, icon="󰌾",
+                       options=[("0", "Never"), ("2", "2 minutes"), ("5", "5 minutes"), ("10", "10 minutes"),
+                                ("15", "15 minutes"), ("20", "20 minutes"), ("30", "30 minutes"), ("60", "1 hour")],
+                       on=lambda v: (state_set("IDLE_LOCK_MIN", v), a.toast("From the next login")),
+                       desc="The screens switch off 5 minutes later. Takes effect at the next login."))
+        it.append(Item("Stay awake while something plays", "toggle", icon="󰈈",
+                       value=state_get("AWAKE_MEDIA", "on") not in ("off", "0", "no"),
+                       on=lambda v: (state_set("AWAKE_MEDIA", "on" if v else "off"),
+                                     a.bg(lambda: sh(["tux-awake", "restart"], 10), lambda _: None)),
+                       desc="No lock or blanking during a video or music."))
+        it.append(Item("Now", "header"))
+        it.append(Item("Lock the screen", "action", icon="󰌾", on=lambda: spawn(["tux-lock"])))
+        it.append(Item("Power menu (log out, restart, shut down)", "action", icon="󰐥", on=lambda: spawn(["tux-power"])))
+        return it
+
+
+class PrivacyPage(Page):
+    key, name, icon = "privacy", "Privacy & security", "󰒃"
+    words = "admin sudo password uac firewall auto login autologin shutdown guard github"
+    subtitle = "Admin rights, login, firewall."
+
+    def load(self):
+        self.uac = subprocess.run(["tux-uac", "status"], capture_output=True).returncode == 0 if have("tux-uac") else None
+        self.autologin = os.path.exists("/etc/tuxcraft/autologin")
+
+    def items(self):
+        a = self.app
+        it = []
+        if getattr(self, "uac", None) is not None:
+            it.append(Item("Allow / Deny instead of the password", "toggle", value=self.uac, icon="󰒃",
+                           on=lambda v: a.run_in_page(self, f"tux-uac {'on' if v else 'off'}", "admin prompt", after=self.refresh),
+                           desc="sudo and admin dialogs ask Allow / Deny (like Windows' UAC). Off: the password, as usual."))
+        if have("tux-autologin"):
+            it.append(Item("Log in by itself at boot (locked)", "toggle", value=getattr(self, "autologin", False), icon="󰍁",
+                           on=lambda v: a.run_in_page(self, f"sudo tux-autologin {'on' if v else 'off'}", "auto login", after=self.refresh),
+                           desc="The desktop loads behind the lock screen while you type your password."))
+        if have("tux-firewall"):
+            it.append(Item("Firewall", "header"))
+            it.append(Item("Firewall status and open ports", "action", icon="󱨑",
+                           on=lambda: a.run_in_page(self, "sudo tux-firewall status", "firewall")))
+            it.append(Item("Turn the firewall on", "action", icon="󰒘",
+                           on=lambda: a.run_in_page(self, "sudo tux-firewall on && sudo tux-firewall status", "firewall")))
+            it.append(Item("Turn the firewall off", "action", icon="󰦞", danger=True,
+                           on=lambda: a.run_in_page(self, "sudo tux-firewall off", "firewall")))
+        it.append(Item("More", "header"))
+        if have("tux-guard"):
+            it.append(Item("Ask before shutting down when…", "action", icon="󰐥",
+                           on=lambda: a.run_in_page(self, "tux-guard --list >/dev/null; ${EDITOR:-nano} ~/.config/tuxcraft/power-guard.conf", "shutdown guard"),
+                           desc="Programs that make shutdown / logout ask first (open editors, copies, updates)."))
+        if have("tux-gitsetup"):
+            it.append(Item("Sign in to GitHub (for git)", "action", icon="󰊤",
+                           on=lambda: a.run_in_page(self, "tux-gitsetup", "GitHub")))
+        return it
+
+    def refresh(self):
+        self.app.bg(self.load, lambda _: None)
+
+
+# ---- drives & printers
+
+class DevicesPage(Page):
+    key, name, icon = "devices", "Drives & printers", "󰋊"
+    words = "drives disks usb automount mount fstab printers printing scanner phone android space"
+    subtitle = "Which drives mount by themselves, and printers."
+
+    def load(self):
+        self.drives = []
+        for line in sh(["tux-drives", "list"], 15).splitlines():
+            m = re.match(r"\s*(\S+)\s+\[(on|off)\]\s+(.+?) — (.+?)(?:\s+→\s+(\S+))?\s+‹(.+)›", line)
+            if m:
+                self.drives.append(dict(icon=m.group(1), on=m.group(2) == "on", name=m.group(3),
+                                        desc=m.group(4), where=m.group(5) or "", id=m.group(6)))
+        self.printers, self.default_printer = [], ""
+        if have("lpstat"):
+            out = sh(["lpstat", "-p", "-d"], 5)
+            self.printers = re.findall(r"^printer (\S+) (.*)$", out, re.M)
+            m = re.search(r"system default destination: (\S+)", out)
+            self.default_printer = m.group(1) if m else ""
+
+    def items(self):
+        a = self.app
+        if not self.loaded:
+            return [Item("Looking at drives…", "info")]
+        it = [Item("Mount by themselves", "header")]
+        for d in self.drives:
+            it.append(Item(d["name"], "toggle", value=d["on"], icon=d["icon"], desc=d["desc"] + (f"  →  {d['where']}" if d["where"] else ""),
+                           on=lambda v, d=d: a.job(f"{'Mounting' if v else 'Leaving'} {d['name']}",
+                                                   ["tux-drives", "on" if v else "off", d["id"]],
+                                                   f"{d['name']}: {'mounts by itself' if v else 'stays unmounted'}", after=self.refresh)))
+        if not self.drives:
+            it.append(Item("No extra drives found", "info", desc="System partitions (root, EFI, swap, Windows recovery) are never listed."))
+        it.append(Item("Drive space (used / free)", "action", icon="󰋊",
+                       on=lambda: a.run_in_page(self, "tux-drives space; read -rsn1 -p 'Press a key'", "drive space")))
+        it.append(Item("Printers", "header"))
+        for name, state in self.printers:
+            it.append(Item(name, "info", icon="󰐪",
+                           value=("default · " if name == self.default_printer else "") + state.split(".")[0]))
+        if have("tux-printer"):
+            it.append(Item("Find printers and add them", "action", icon="󰐪",
+                           on=lambda: a.run_in_page(self, "tux-printer; read -rsn1 -p 'Press a key'", "printers", after=self.refresh),
+                           desc="Network and USB printers, driverless (nearly every printer since ~2015)."))
+        if len(self.printers) > 1:
+            it.append(Item("Default printer", "choice", value=self.default_printer, icon="󰄬",
+                           options=[(n, n) for n, _ in self.printers],
+                           on=lambda v: a.bg(lambda: (sh(["lpoptions", "-d", v]), self.load()), lambda _: a.toast(f"Default printer: {v}"))))
+        if have("system-config-printer"):
+            it.append(Item("Printer settings (drivers, old printers)", "action", icon="󰒓",
+                           on=lambda: spawn(["system-config-printer"])))
+        if not have("tux-printer") and not have("system-config-printer"):
+            it.append(Item("Printing is not installed", "info", desc="It comes with the printing extra (install or tux-update)."))
+        return it
+
+    def refresh(self):
+        self.app.bg(self.load, lambda _: None)
+
+
+# ---- virtual machines
+
+def vm_disks():
+    """Whole disks the system does not run from: (path, label)."""
+    try:
+        data = json.loads(sh(["lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,MODEL,TYPE,MOUNTPOINTS,TRAN"]) or "{}")
+    except ValueError:
+        return []
+    out = []
+
+    def mounts(dev):
+        m = [x for x in (dev.get("mountpoints") or []) if x]
+        for c in dev.get("children") or []:
+            m += mounts(c)
+        return m
+    for d in data.get("blockdevices", []):
+        if d.get("type") != "disk" or d.get("tran") == "usb":
+            continue
+        used = mounts(d)
+        if any(m in ("/", "/home", "/boot", "/boot/efi", "/efi", "[SWAP]") or m.startswith("/var") for m in used):
+            continue
+        size = int(d.get("size") or 0) / 1e9
+        out.append((d["path"], f"{d['path']}  {size:.0f} GB  {(d.get('model') or '').strip()}" + (f"  (mounted: {', '.join(used)})" if used else "")))
+    return out
+
+
+def files_like(patterns):
+    seen = []
+    for p in patterns:
+        for f in sorted(glob.glob(os.path.expanduser(p))):
+            if f not in seen:
+                seen.append(f)
+    return seen
+
+
+class VMsPage(Page):
+    key, name, icon = "vms", "Virtual machines", "󰪫"
+    words = "vm virtual machine ubuntu test qemu kvm windows gaming gpu passthrough looking glass"
+    subtitle = "A throwaway Ubuntu to try things in, and Windows for games with the real GPU."
+
+    def __init__(self, app):
+        super().__init__(app)
+        cpus = os.cpu_count() or 4
+        self.u = dict(release="26.04", ram=4, cpus=min(4, max(1, cpus // 2)), size=30, desktop=False, share="")
+        try:
+            mem = next(int(l.split()[1]) for l in open("/proc/meminfo") if l.startswith("MemTotal")) // 1048576
+        except (OSError, StopIteration, ValueError):
+            mem = 16
+        self.g = dict(where="disk", disk="", image=os.path.join(HOME, ".local/share/tuxcraft/vms/windows.img"),
+                      size=200, iso="", virtio="", user="", password="", ram=max(4, int(mem * 0.85)),
+                      cores=max(2, cpus - 2), wipe=False)
+
+    def load(self):
+        self.ustatus = sh(["tux-ubuntuvm", "status"], 10).strip() if have("tux-ubuntuvm") else ""
+        self.uexists = bool(self.ustatus) and not self.ustatus.startswith("no VM")
+        self.usnaps = sh(["tux-ubuntuvm", "snapshot", "list"], 10).strip().splitlines() if self.uexists else []
+        self.gconf = os.path.exists("/etc/tuxcraft/gamevm.conf")
+        self.gstatus = sh(["tux-gamevm", "status"], 10).strip() if have("tux-gamevm") else ""
+        self.disks = vm_disks()
+        self.isos = files_like(["~/Downloads/*.iso", "~/*.iso", "~/ISOs/*.iso", "~/Downloads/*/*.iso"])
+
+    def refresh(self):
+        self.app.bg(self.load, lambda _: None)
+
+    def run(self, cmd, title):
+        self.app.run_in_page(self, cmd, title, after=self.refresh)
+
+    def items(self):
+        if not self.loaded:
+            return [Item("Looking at virtual machines…", "info")]
+        it = []
+        if have("tux-ubuntuvm"):
+            it += self.ubuntu_items()
+        if have("tux-gamevm"):
+            it += self.gaming_items()
+        return it or [Item("No VM tools here", "info")]
+
+    # -- Ubuntu test VM
+    def ubuntu_items(self):
+        a, u = self.app, self.u
+        it = [Item("Ubuntu test VM", "header")]
+        first = (self.ustatus.splitlines() or ["—"])[0]
+        it.append(Item("State", "info", value=first, icon="󰣭"))
+        if self.uexists:
+            running = "running" in self.ustatus.lower() and "not running" not in self.ustatus.lower()
+            it.append(Item("Terminal in the VM", "action", icon="󰆍", on=lambda: self.run("tux-ubuntuvm ssh", "Ubuntu VM"),
+                           desc="Starts it first if needed. Type exit to come back."))
+            if "desktop" in self.ustatus.lower():
+                it.append(Item("Open its desktop window", "action", icon="󰍹", on=lambda: spawn(["tux-ubuntuvm", "window"])))
+            if running:
+                it.append(Item("Stop it", "action", icon="󰓛", on=lambda: self.run("tux-ubuntuvm stop", "stop VM")))
+            else:
+                it.append(Item("Start it", "action", icon="󰐊", on=lambda: self.run("tux-ubuntuvm start", "start VM")))
+            it.append(Item("Save a snapshot", "action", icon="󰆓",
+                           on=lambda: a.ask("Snapshot name", "", lambda n: self.run(f"tux-ubuntuvm snapshot save {shlex.quote(n)}", "snapshot"))))
+            if self.usnaps:
+                it.append(Item("Go back to a snapshot", "choice", value=None, icon="󰁯",
+                               options=[(s.split()[0], s) for s in self.usnaps if s.strip()],
+                               on=lambda n: self.run(f"tux-ubuntuvm snapshot restore {shlex.quote(n)}", "snapshot")))
+            it.append(Item("Reset to a fresh install", "action", icon="󰑓", danger=True,
+                           on=lambda: a.confirm("Reset the Ubuntu VM?", "Everything inside it is lost; it is a fresh install again in a few seconds.",
+                                                "Reset", lambda: self.run("tux-ubuntuvm reset --yes", "reset VM"))))
+            it.append(Item("Delete the VM", "action", icon="󰆴", danger=True,
+                           on=lambda: a.confirm("Delete the Ubuntu VM?", "The VM and its disk are removed. The downloaded image stays for next time.",
+                                                "Delete", lambda: self.run("tux-ubuntuvm delete --yes", "delete VM"))))
+            return it
+        it.append(Item("Ubuntu release", "choice", value=u["release"], icon="󰣭",
+                       options=[("26.04", "26.04 LTS"), ("25.10", "25.10"), ("24.04", "24.04 LTS"), ("22.04", "22.04 LTS")],
+                       on=lambda v: u.__setitem__("release", v)))
+        it.append(Item("Memory (GiB)", "step", value=u["ram"], icon="󰍛", data=("ram", 1, 64, None, u)))
+        it.append(Item("CPU cores", "step", value=u["cpus"], icon="󰻠", data=("cpus", 1, os.cpu_count() or 4, None, u)))
+        it.append(Item("Disk size", "choice", value=u["size"], icon="󰋊",
+                       options=[(s, f"{s} GiB (only what it uses takes space)") for s in (20, 30, 50, 80, 120)],
+                       on=lambda v: u.__setitem__("size", v)))
+        it.append(Item("With a desktop (in a window)", "toggle", value=u["desktop"], icon="󰍹",
+                       on=lambda v: u.__setitem__("desktop", v), desc="The first boot installs Ubuntu's desktop (~10 min)."))
+        it.append(Item("Shared folder", "choice", value=u["share"], icon="󰉋",
+                       options=[("", "None"), (HOME, "My home folder"), (os.path.join(HOME, "Downloads"), "Downloads"), ("?", "Type a path…")],
+                       on=self.u_share, desc="Shows up in the VM as /mnt/host."))
+        it.append(Item("Create the Ubuntu VM", "action", icon="󰐕", on=self.u_create,
+                       desc="Downloads Ubuntu's cloud image the first time. You log in as yourself, password ubuntu."))
+        it.append(Item("Install QEMU (first time only)", "action", icon="󰏗", on=lambda: self.run("tux-ubuntuvm setup", "VM setup")))
+        return it
+
+    def u_share(self, v):
+        if v == "?":
+            self.app.ask("Folder to share with the VM", self.u["share"] or HOME, lambda p: self.u.__setitem__("share", os.path.expanduser(p)))
+        else:
+            self.u["share"] = v
+
+    def u_create(self):
+        u = self.u
+        cmd = ["tux-ubuntuvm", "create", "--release", u["release"], "--ram", str(u["ram"]), "--cpus", str(u["cpus"]), "--size", str(u["size"])]
+        if u["desktop"]:
+            cmd.append("--desktop")
+        if u["share"]:
+            cmd += ["--share", u["share"]]
+        self.run(shlex.join(cmd) + "; read -rsn1 -p 'Press a key'", "create Ubuntu VM")
+
+    # -- Windows gaming VM
+    def gaming_items(self):
+        a, g = self.app, self.g
+        it = [Item("Windows gaming VM", "header")]
+        if self.gconf:
+            it.append(Item("State", "info", value=(self.gstatus.splitlines() or ["—"])[0], icon="󰊴"))
+            it.append(Item("Start Windows", "action", icon="󰐊", on=lambda: self.run("tux-gamevm start", "gaming VM"),
+                           desc="One GPU: the Linux desktop closes and comes back when Windows shuts down."))
+            it.append(Item("Shut Windows down", "action", icon="󰓛", on=lambda: self.run("tux-gamevm stop", "gaming VM")))
+            it.append(Item("Windows in a window (setup, repairs; no GPU)", "action", icon="󰍹",
+                           on=lambda: self.run("tux-gamevm install", "gaming VM")))
+            if grep_file("/etc/tuxcraft/gamevm.conf", r"^MODE=hybrid"):
+                mode = sh(["cat", "/etc/tuxcraft/gamevm-gpu-mode"]).strip() or "vm"
+                it.append(Item("The second GPU is for", "choice", value=mode, icon="󰢮",
+                               options=[("vm", "The Windows VM"), ("linux", "Linux games (prime-run)")],
+                               on=lambda v: self.run(f"sudo /usr/local/bin/tux-gamevm gpu {v}; echo; echo 'Log out and in to finish.'; read -rsn1", "GPU")))
+                it.append(Item("Open the Looking Glass window", "action", icon="󰍺", on=lambda: spawn(["tux-gamevm", "view"])))
+            it.append(Item("Eject the installer ISO", "action", icon="󰗮", on=lambda: self.run("tux-gamevm eject-iso", "gaming VM")))
+            it.append(Item("Set up again (another disk, more RAM…)", "header"))
+        it.append(Item("1. Prepare this PC (once)", "action", icon="󰒓", on=lambda: self.run("tux-gamevm setup; read -rsn1 -p 'Press a key'", "gaming VM setup"),
+                       desc="Packages, IOMMU, libvirt, groups. Restart afterwards."))
+        it.append(Item("Windows lives on", "choice", value=g["where"], icon="󰋊",
+                       options=[("disk", "A whole disk of its own (best)"), ("image", "A disk image file")],
+                       on=lambda v: g.__setitem__("where", v)))
+        if g["where"] == "disk":
+            it.append(Item("Disk", "choice", value=g["disk"], icon="󰋊",
+                           options=self.disks or [("", "No free disk found")], on=lambda v: g.__setitem__("disk", v),
+                           desc="The system disk is never offered."))
+            it.append(Item("Erase that disk first", "toggle", value=g["wipe"], icon="󰆴", danger=True,
+                           on=lambda v: g.__setitem__("wipe", v), desc="Only for a new install. It asks you to type the disk's name."))
+        else:
+            it.append(Item("Image file", "entry", value=g["image"].replace(HOME, "~"), icon="󰈔",
+                           on=lambda: self.app.ask("Disk image file", g["image"], lambda p: g.__setitem__("image", os.path.expanduser(p)))))
+            it.append(Item("Image size", "choice", value=g["size"], icon="󰋊",
+                           options=[(s, f"{s} GiB") for s in (100, 150, 200, 300, 500)], on=lambda v: g.__setitem__("size", v)))
+        isos = [(f, f.replace(HOME, "~")) for f in self.isos]
+        it.append(Item("Windows installer ISO", "choice", value=g["iso"], icon="󰗮",
+                       options=[("", "None (Windows is already installed)")] + isos + [("?", "Type a path…")],
+                       on=lambda v: self.pick_path("iso", v, "Windows ISO")))
+        it.append(Item("virtio-win ISO (drivers)", "choice", value=g["virtio"], icon="󰗮",
+                       options=[("", "None")] + isos + [("?", "Type a path…")],
+                       on=lambda v: self.pick_path("virtio", v, "virtio-win ISO")))
+        it.append(Item("Windows user (unattended install)", "entry", value=g["user"] or "— ask during setup", icon="󰀄",
+                       on=lambda: self.app.ask("Windows user name (empty: Windows setup asks)", g["user"], lambda s: g.__setitem__("user", s.strip()))))
+        if g["user"]:
+            it.append(Item("Windows password", "entry", value="•" * len(g["password"]) if g["password"] else "— none", icon="󰌾",
+                           on=lambda: self.app.ask("Windows password", "", lambda s: g.__setitem__("password", s), secret=True)))
+        it.append(Item("Memory for Windows (GiB)", "step", value=g["ram"], icon="󰍛", data=("ram", 4, 512, None, g)))
+        it.append(Item("CPU cores for Windows", "step", value=g["cores"], icon="󰻠", data=("cores", 1, os.cpu_count() or 4, None, g)))
+        it.append(Item("2. Create the gaming VM", "action", icon="󰐕", on=self.g_create,
+                       desc="Runs tux-gamevm create with the choices above."))
+        return it
+
+    def pick_path(self, key, v, title):
+        if v == "?":
+            self.app.ask(title, self.g[key] or os.path.join(HOME, "Downloads/"), lambda p: self.g.__setitem__(key, os.path.expanduser(p)))
+        else:
+            self.g[key] = v
+
+    def g_create(self):
+        g = self.g
+        cmd = ["tux-gamevm", "create"]
+        if g["where"] == "disk":
+            if not g["disk"]:
+                return self.app.toast("Pick a disk first", error=True)
+            cmd += ["--disk", g["disk"]] + (["--wipe"] if g["wipe"] else [])
+        else:
+            cmd += ["--image", g["image"], "--size", str(g["size"])]
+        if g["iso"]:
+            cmd += ["--iso", g["iso"]]
+        if g["virtio"]:
+            cmd += ["--virtio-win", g["virtio"]]
+        if g["user"]:
+            cmd += ["--win-user", g["user"], "--win-password", g["password"]]
+        cmd += ["--ram", str(g["ram"]), "--cores", str(g["cores"])]
+        self.run(shlex.join(cmd) + "; read -rsn1 -p 'Press a key'", "create gaming VM")
+
+
+def grep_file(path, pattern):
+    try:
+        return re.search(pattern, open(path).read(), re.M) is not None
+    except OSError:
+        return False
+
+
+# ---- extra apps (in containers) and web apps
+
+class ExtrasPage(Page):
+    key, name, icon = "extras", "Extra apps", "󰏗"
+    words = "claude desktop davinci resolve video editor distrobox container web apps webapps"
+    subtitle = "Bigger apps that live in their own container, and web apps."
+
+    def load(self):
+        self.boxes = sh(["distrobox", "list", "--no-color"], 15) if have("distrobox") else ""
+        self.claude = bool(glob.glob(os.path.join(HOME, ".local/share/applications/*laude*.desktop")))
+        self.resolve = sh(["tux-davincibox", "version"], 20).strip().splitlines()[-1:] if "davincibox" in self.boxes else []
+        self.zips = files_like(["~/Downloads/DaVinci_Resolve*.zip", "~/Downloads/DaVinci_Resolve*.run", "~/DaVinci_Resolve*.zip"])
+
+    def refresh(self):
+        self.app.bg(self.load, lambda _: None)
+
+    def run(self, cmd, title):
+        self.app.run_in_page(self, cmd + "; echo; read -rsn1 -p 'Press a key'", title, after=self.refresh)
+
+    def items(self):
+        if not self.loaded:
+            return [Item("Looking…", "info")]
+        a = self.app
+        it = []
+        if have("tux-claude-desktop"):
+            it.append(Item("Claude Desktop", "header"))
+            it.append(Item("State", "info", icon="󰚩", value="installed" if self.claude else "not installed"))
+            if self.claude:
+                it += [Item("Open Claude", "action", icon="󰐊", on=lambda: spawn(["tux-claude-desktop", "launch"])),
+                       Item("Update it", "action", icon="󰚰", on=lambda: self.run("tux-claude-desktop update", "Claude update")),
+                       Item("Check it (display, keyring, links, Cowork)", "action", icon="󰓙", on=lambda: self.run("tux-claude-desktop doctor", "Claude doctor")),
+                       Item("Rebuild its container", "action", icon="󰑓", on=lambda: self.run("tux-claude-desktop install --recreate", "Claude rebuild"),
+                            desc="Sign-in and settings stay (they live in ~/.config/Claude)."),
+                       Item("Remove Claude Desktop", "action", icon="󰆴", danger=True,
+                            on=lambda: a.confirm("Remove Claude Desktop?", "The app goes; your settings in ~/.config/Claude stay.", "Remove",
+                                                 lambda: self.run("tux-claude-desktop remove --yes", "Claude remove")))]
+            else:
+                it.append(Item("Install Claude Desktop", "action", icon="󰐕", on=lambda: self.run("tux-claude-desktop install", "Claude install"),
+                               desc="Anthropic's official Linux app, in a Debian container, with a menu entry."))
+        if have("tux-davincibox"):
+            it.append(Item("DaVinci Resolve", "header"))
+            ver = self.resolve[0] if self.resolve else ""
+            it.append(Item("State", "info", icon="󰕧", value=f"Resolve {ver} installed" if ver else "not installed"))
+            if self.zips:
+                it.append(Item("Install / upgrade from", "choice", value=None, icon="󰐕",
+                               options=[(z, z.replace(HOME, "~")) for z in self.zips],
+                               on=lambda z: self.run(f"tux-davincibox {shlex.quote(z)}", "DaVinci install"),
+                               desc="The zip from blackmagicdesign.com (Studio or free). Projects stay."))
+            it.append(Item("Install from another file…", "action", icon="󰈔",
+                           on=lambda: a.ask("DaVinci Resolve .zip or .run", os.path.join(HOME, "Downloads/"),
+                                            lambda p: self.run(f"tux-davincibox {shlex.quote(os.path.expanduser(p))}", "DaVinci install"))))
+            if ver:
+                it += [Item("Browse the box's files", "action", icon="󰉋", on=lambda: spawn(["tux-davincibox", "files"])),
+                       Item("Update the box", "action", icon="󰚰", on=lambda: self.run("tux-davincibox update", "DaVinci update")),
+                       Item("Check it (GPU, Resolve, menu entries)", "action", icon="󰓙", on=lambda: self.run("tux-davincibox doctor", "DaVinci doctor")),
+                       Item("Remake the menu entries", "action", icon="󰍜", on=lambda: self.run("tux-davincibox menu", "DaVinci menu")),
+                       Item("Uninstall DaVinci Resolve", "action", icon="󰆴", danger=True,
+                            on=lambda: a.confirm("Uninstall DaVinci Resolve?",
+                                                 "Deactivate Studio first (Help ▸ License). It asks before deleting your projects.",
+                                                 "Uninstall", lambda: self.run("tux-davincibox uninstall", "DaVinci uninstall")))]
+        if have("tux-webapps"):
+            it.append(Item("Web apps", "header"))
+            it.append(Item("Open a web app", "action", icon="󰖟", on=lambda: spawn(["tux-webapps"]), desc="Super+A"))
+            it.append(Item("Edit the web app list", "action", icon="󰏫",
+                           on=lambda: a.run_in_page(self, "f=~/.config/tuxcraft/webapps; [ -f $f ] || tux-webapps --help >/dev/null 2>&1; ${EDITOR:-nano} $f", "web apps"),
+                           desc='One per line: Name|https://address'))
+        return it or [Item("Nothing here", "info")]
+
+
+class UpdatesPage(Page):
+    key, name, icon = "updates", "Updates & backups", "󰚰"
+    words = "update upgrade sysup packages snapshots btrfs backup restore mirror"
+    subtitle = "Updates take a snapshot first, so a bad one is easy to undo."
+
+    def load(self):
+        self.pending = sh(["tux-updates"], 60).strip() if have("tux-updates") else ""
+
+    def items(self):
+        a = self.app
+        p = getattr(self, "pending", None)
+        it = [Item("Updates waiting", "info", value=(p.replace("󰚰", "").strip() or "none") if self.loaded else "checking…", icon="󰚰"),
+              Item("Update the system (sysup)", "action", icon="󰚰",
+                   on=lambda: a.run_in_page(self, "sysup --pause", "sysup", after=self.refresh),
+                   desc="Packages, firmware and flatpaks, with a snapshot before."),
+              Item("Update tuxcraft", "action", icon="󰏗",
+                   on=lambda: a.run_in_page(self, "tux-update --pause", "tux-update")),
+              Item("Snapshots", "header"),
+              Item("Snapshots (undo a bad update)", "action", icon="󰆓", on=lambda: a.run_in_page(self, "tux-snap", "snapshots")),
+              Item("Back up to an external drive", "action", icon="󰁯",
+                   on=lambda: a.run_in_page(self, "tux-backup; read -rsn1 -p 'Press a key'", "backup"))]
+        if have("xbps-install"):
+            it.append(Item("Fastest package mirror", "action", icon="󰇚",
+                           on=lambda: a.run_in_page(self, "sudo tux-mirror && sudo xbps-install -S", "mirror")))
+        return it
+
+    def refresh(self):
+        self.app.bg(self.load, lambda _: None)
+
+
+class AboutPage(Page):
+    key, name, icon = "about", "About", "󰋼"
+    words = "system info hardware cpu gpu memory disk version kernel"
+    subtitle = ""
+
+    def load(self):
+        info = []
+        osr = {}
+        try:
+            for l in open("/etc/os-release"):
+                k, _, v = l.strip().partition("=")
+                osr[k] = v.strip('"')
+        except OSError:
+            pass
+        info.append(("System", osr.get("PRETTY_NAME", "Linux"), "󰌽"))
+        info.append(("Kernel", os.uname().release, "󰒋"))
+        info.append(("Desktop", "Hyprland (Wayland)" if HYPR else ("dwm (X11)" if X11 else "—"), "󰕰"))
+        cpu = ""
+        try:
+            cpu = next(l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name"))
+        except (OSError, StopIteration):
+            pass
+        cpu = re.sub(r"\s+", " ", cpu)
+        info.append(("Processor", f"{cpu} × {os.cpu_count()}", "󰻠"))
+        gpus = [re.sub(r"^.*?: ", "", l) for l in sh(["lspci"]).splitlines() if re.search(r"VGA|3D|Display", l)]
+        for g in gpus:
+            info.append(("Graphics", re.sub(r"\s*\(rev .*\)", "", g), "󰢮"))
+        try:
+            mem = {l.split(":")[0]: int(l.split()[1]) for l in open("/proc/meminfo")}
+            info.append(("Memory", f"{(mem['MemTotal'] - mem['MemAvailable']) / 1048576:.1f} of {mem['MemTotal'] / 1048576:.1f} GiB in use", "󰍛"))
+        except (OSError, KeyError, ValueError):
+            pass
+        try:
+            st = os.statvfs("/")
+            tot, free = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+            info.append(("Disk ( / )", f"{(tot - free) / 2**30:.0f} of {tot / 2**30:.0f} GiB used", "󰋊"))
+        except OSError:
+            pass
+        try:
+            up = float(open("/proc/uptime").read().split()[0])
+            d, r = divmod(int(up), 86400)
+            info.append(("Up for", (f"{d} d " if d else "") + f"{r // 3600} h {r % 3600 // 60} min", "󰔟"))
+        except OSError:
+            pass
+        info.append(("Computer name", os.uname().nodename, "󰇄"))
+        info.append(("Theme", state_get("THEME", "—"), "󰏘"))
+        info.append(("Font", f"{state_get('FONT', '—')}  {state_get('FONT_SIZE', '')}", "󰛖"))
+        self.info = info
+
+    def items(self):
+        if not self.loaded:
+            return [Item("Reading…", "info")]
+        it = [Item(k, "info", value=v, icon=i) for k, v, i in self.info]
+        it.append(Item("", "header"))
+        it.append(Item("Full system details (fastfetch)", "action", icon="󰋼",
+                       on=lambda: self.app.run_in_page(self, "fastfetch; read -rsn1", "fastfetch")))
+        return it
+
+
+PAGES = [NetworkPage, BluetoothPage, SoundPage, DisplaysPage, DevicesPage, AppearancePage, WallpaperPage,
+         AppsPage, DesktopPage, KeysPage, PowerPage, PrivacyPage, UpdatesPage, VMsPage, ExtrasPage,
+         MonitorPage, AboutPage]
+
+
+# --------------------------------------------------------------------------- the window
+
+class Settings(T.App):
+    def __init__(self, start=None):
+        super().__init__()
+        self.pages = [P(self) for P in PAGES]
+        self.page_i = 0
+        if start:
+            for i, p in enumerate(self.pages):
+                if start in (p.key, p.name.lower()) or p.key.startswith(start.lower()):
+                    self.page_i = i
+        self.focus = "page" if start else "nav"
+        self.nav_top = 0
+        self.search = None          # text while searching the page list
+        self.popup = None
+        self.dialog = None
+        self.toasts = []            # (text, until, error)
+        self.jobs = []              # running background work: label
+        self.embeds = {}            # page key -> Embedded
+        self.runs = {}              # page key -> (Embedded, title, after) for "run in page"
+        self._q = queue.Queue()
+        self.rect = (0, 0, 0, 0)    # where the page's program is drawn
+        self.efd = {}               # Embedded -> the fd we watch for it
+        self.load_page(self.page)
+        self.spin_tick()
+
+    @property
+    def page(self):
+        return self.pages[self.page_i]
+
+    def focus_page(self):
+        return self.focus == "page"
+
+    # -- background work
+    def bg(self, work, done):
+        def run():
+            try:
+                r = work()
+            except Exception as e:   # noqa: BLE001
+                r = e
+            self._q.put((done, r))
+            try:
+                os.write(self._wake_w, b"q")
+            except OSError:
+                pass
+        threading.Thread(target=run, daemon=True).start()
+
+    def on_wake(self):
+        self.drain()
+
+    def drain(self):
+        while True:
+            try:
+                done, r = self._q.get_nowait()
+            except queue.Empty:
+                return
+            if isinstance(r, Exception):
+                self.toast(f"{type(r).__name__}: {r}", error=True)
+            else:
+                done(r)
+            self.redraw()
+
+    def job(self, label, cmd, ok, after=None):
+        """Run a tuxcraft command in the background with a spinner, then say how it went."""
+        self.jobs.append(label)
+
+        def work():
+            return subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+
+        def done(r):
+            self.jobs.remove(label)
+            if r.returncode == 0:
+                self.toast(ok)
+            else:
+                msg = (r.stderr or r.stdout or "").strip().splitlines()
+                self.toast(f"{' '.join(cmd[:2])} failed" + (f": {msg[-1]}" if msg else ""), error=True)
+            for p in self.pages:
+                if p.loaded and not p.embed and p.key in ("appearance", "wallpaper", "about"):
+                    self.load_page(p)
+            if after:
+                after()
+        self.bg(work, done)
+
+    def spin_tick(self):
+        if self.jobs:
+            self.redraw()
+        self.after(0.1, self.spin_tick)
+
+    def ask(self, title, text, on_ok, secret=False):
+        self.dialog = Prompt(title, text, on_ok, secret)
+
+    def confirm(self, title, text, yes, on_yes):
+        self.dialog = Dialog(title, text, [(yes, on_yes), ("Cancel", lambda: None)])
+
+    def toast(self, text, error=False):
+        self.toasts = [(text, time.monotonic() + (6 if error else 3), error)]
+        self.after(6.1 if error else 3.1, self.redraw)
+
+    def load_page(self, p):
+        def work():
+            p.load()
+            return True
+
+        def done(_):
+            p.loaded = True
+        self.bg(work, done)
+
+    # -- pages that are programs
+    def embedded(self, p):
+        e = self.embeds.get(p.key)
+        if e is None:
+            cmd = p.command()
+            if not cmd:
+                return None
+            x, y, w, h = self.rect
+            e = T.Embedded(cmd, max(20, w), max(5, h), colors=(self.theme.fg, self.theme.bg))
+            self.tune(e)
+            self.embeds[p.key] = e
+            self.watch_embed(e, p.key)
+        return e
+
+    def tune(self, e):
+        """Small fixes for how some programs draw: wifitui writes its signal % in pure black
+        (unreadable on a dark theme) and marks the cursor with ▶, which bitmap fonts lack."""
+        if "wifitui" in str(e.cmd):
+            e.charmap = {"▶": "►"}
+            e.colormap = {(0, 0, 0): self.theme.fg} if not self.theme.light else {}
+
+    def watch_embed(self, e, key):
+        self.efd[e] = e.fd
+        self.watch_fd(e.fd, lambda fd: self.child_output(e, key))
+
+    def child_output(self, e, key):
+        if not e.read():
+            self.unwatch_fd_any(e)
+            run = self.runs.get(key)
+            if run and run[0] is e and run[2]:
+                run[2]()
+
+    def unwatch_fd_any(self, e):
+        fd = self.efd.pop(e, None)
+        if fd is not None:
+            self.unwatch_fd(fd)
+
+    def restart_embed(self, p):
+        e = self.embeds.pop(p.key, None)
+        if e:
+            self.unwatch_fd_any(e)
+            e.kill()
+        self.redraw()
+
+    def run_in_page(self, p, cmd, title, after=None):
+        """Run a command inside the page (sysup, sudo, an editor), as a terminal would."""
+        old = self.runs.pop(p.key, None)
+        if old:
+            self.unwatch_fd_any(old[0])
+            old[0].kill()
+        x, y, w, h = self.rect
+        e = T.Embedded(["/bin/sh", "-c", cmd], max(20, w), max(5, h), colors=(self.theme.fg, self.theme.bg))
+        self.runs[p.key] = (e, title, after)
+        self.watch_embed(e, p.key)
+        self.focus = "page"
+
+    def close_run(self, p):
+        r = self.runs.pop(p.key, None)
+        if r:
+            self.unwatch_fd_any(r[0])
+            r[0].kill()
+            if p.loaded:
+                self.load_page(p)
+
+    def current_program(self):
+        """The program shown in the page now (a run, or the page's own), or None."""
+        p = self.page
+        r = self.runs.get(p.key)
+        if r:
+            return r[0]
+        if p.embed or isinstance(p, (NetworkPage, SoundPage, MonitorPage)):
+            if p.missing():
+                return None
+            return self.embedded(p)
+        return None
+
+    # -- moving around
+    def nav_pages(self):
+        if not self.search:
+            return list(range(len(self.pages)))
+        s = self.search.lower()
+        return [i for i, p in enumerate(self.pages) if s in p.name.lower() or s in p.words or s in p.key]
+
+    def go(self, i, focus=None):
+        if i != self.page_i:
+            self.page_i = i
+            p = self.page
+            if not p.loaded:
+                self.load_page(p)
+            p.on_show()
+        if focus:
+            self.focus = focus
+
+    def list_click(self, lv, items, i):
+        """One click changes a setting; on a picture / list entry the first click selects it."""
+        self.focus = "page"
+        again = lv.sel == i
+        lv.sel = i
+        if items[i].selectable and (again or items[i].kind != "entry"):
+            self.activate(items[i])
+
+    def activate(self, it):
+        if it.disabled:
+            return
+        if it.kind == "toggle":
+            it.on(not it.value)
+        elif it.kind == "choice" and it.options:
+            self.popup = Popup(it.label, it.options, it.value, it.on)
+        elif it.kind in ("action", "entry") and it.on:
+            it.on()
+        elif it.kind == "step":
+            self.step(it, 1)
+
+    def step(self, it, d):
+        if it.kind != "step" or not it.data:
+            return
+        key, lo, hi, apply = it.data[:4]
+        n = max(lo, min(hi, int(it.value) + d))
+        if n != it.value and len(it.data) > 4:   # a form value (VM memory, cores …): just remember it
+            it.data[4][key] = n
+            it.value = n
+            return
+        if n != it.value:
+            state_set(key, str(n))
+            it.value = n
+            # wait until the clicking stops, then apply once
+            self._step_gen = getattr(self, "_step_gen", 0) + 1
+            gen = self._step_gen
+            self.after(0.7, lambda: gen == self._step_gen and apply(n))
+
+    # -- events
+    def on_event(self, ev):
+        if isinstance(ev, T.Resize):
+            return
+        if isinstance(ev, T.Key):
+            self.key(ev)
+        elif isinstance(ev, T.Mouse):
+            self.mouse_ev(ev)
+        elif isinstance(ev, T.Paste) and isinstance(self.dialog, Prompt):
+            self.dialog.paste(ev.text)
+        elif isinstance(ev, T.Paste):
+            prog = self.current_program()
+            if prog and self.focus == "page" and prog.alive:
+                prog.send_paste(ev)
+
+    def key(self, k):
+        if k.key == "ctrl+q":
+            return self.quit()
+        if self.dialog:
+            return self.dialog.key(self, k)
+        if self.popup:
+            return self.popup.key(self, k)
+        prog = self.current_program() if self.focus == "page" else None
+        if prog is not None:
+            if k.key in ("alt+left", "ctrl+alt+left"):
+                self.focus = "nav"
+                return
+            r = self.runs.get(self.page.key)
+            if not prog.alive:
+                if k.key in ("esc", "enter", "q", "left", "backspace"):
+                    if r:
+                        self.close_run(self.page)
+                    else:
+                        self.restart_embed(self.page)
+                        if k.key in ("esc", "left", "q"):
+                            self.focus = "nav"
+                return
+            prog.send_key(k)
+            return
+        if self.focus == "nav":
+            return self.nav_key(k)
+        return self.page_key(k)
+
+    def nav_key(self, k):
+        idx = self.nav_pages()
+        if self.search is not None:
+            if k.key == "esc":
+                self.search = None
+                return
+            if k.key == "backspace":
+                self.search = self.search[:-1]
+                return
+            if k.key == "enter":
+                self.search = None if not idx else self.search
+                if idx:
+                    self.go(idx[0], "page")
+                    self.search = None
+                return
+            if k.char and k.key not in ("up", "down"):
+                self.search += k.char
+                idx = self.nav_pages()
+                if idx:
+                    self.go(idx[0])
+                return
+        pos = idx.index(self.page_i) if self.page_i in idx else 0
+        if k.key in ("up", "k", "shift+tab"):
+            if idx:
+                self.go(idx[max(0, pos - 1)])
+        elif k.key in ("down", "j", "tab"):
+            if idx:
+                self.go(idx[min(len(idx) - 1, pos + 1)])
+        elif k.key in ("home", "g"):
+            self.go(idx[0]) if idx else None
+        elif k.key in ("end", "G"):
+            self.go(idx[-1]) if idx else None
+        elif k.key in ("enter", "right", "l", "space"):
+            self.focus = "page"
+        elif k.key == "/":
+            self.search = ""
+        elif k.key in ("q", "esc"):
+            self.quit()
+        elif k.char and k.char.isalpha():
+            # jump to the next page starting with that letter
+            for j in range(1, len(self.pages) + 1):
+                i = (self.page_i + j) % len(self.pages)
+                if self.pages[i].name.lower().startswith(k.char.lower()):
+                    self.go(i)
+                    break
+
+    def page_key(self, k):
+        p = self.page
+        r = self.runs.get(p.key)
+        if r:
+            return
+        if p.on_key(k):
+            return
+        items = p.items()
+        lv = p.lv
+        lv.fix(items)
+        if k.key in ("esc", "left", "h", "shift+tab", "backspace"):
+            it = items[lv.sel] if items else None
+            if k.key in ("left", "h") and it is not None and it.kind == "step":
+                return self.step(it, -1)
+            self.focus = "nav"
+        elif k.key in ("up", "k"):
+            lv.move(items, -1)
+        elif k.key in ("down", "j", "tab"):
+            lv.move(items, 1)
+        elif k.key == "pgup":
+            for _ in range(8):
+                lv.move(items, -1)
+        elif k.key == "pgdn":
+            for _ in range(8):
+                lv.move(items, 1)
+        elif k.key in ("home", "g"):
+            lv.sel = 0
+            lv.fix(items)
+        elif k.key in ("end", "G"):
+            lv.sel = len(items) - 1
+            lv.fix(items)
+        elif k.key in ("enter", "space", "right", "l"):
+            if items and items[lv.sel].selectable:
+                it = items[lv.sel]
+                if k.key in ("right", "l") and it.kind == "step":
+                    return self.step(it, 1)
+                if k.key in ("right", "l") and it.kind not in ("choice", "action", "entry"):
+                    return
+                self.activate(it)
+        elif k.key == "q":
+            self.quit()
+
+    def mouse_ev(self, m):
+        if self.dialog or self.popup:
+            if m.kind == "press" and m.button == 1:
+                h = self.click(m)
+                if h:
+                    h.action()
+            elif m.kind == "scroll" and self.popup:
+                self.popup.scroll(-1 if m.button == "up" else 1)
+            return
+        x, y, w, h = self.rect
+        prog = self.current_program()
+        inside = prog is not None and x <= m.x < x + w and y <= m.y < y + h
+        if inside:
+            if m.kind == "press":
+                self.focus = "page"
+            if prog.alive and prog.send_mouse(m, m.x - x, m.y - y):
+                return
+        if m.kind == "press" and m.button == 1:
+            hh = self.click(m)
+            if hh:
+                hh.action()
+        elif m.kind == "scroll":
+            if m.x < getattr(self, "nav_w", 0):
+                idx = self.nav_pages()
+                if idx and self.page_i in idx:
+                    pos = idx.index(self.page_i)
+                    self.go(idx[max(0, min(len(idx) - 1, pos + (-1 if m.button == "up" else 1)))])
+            elif not prog:
+                items = self.page.items()
+                for _ in range(3):
+                    self.page.lv.move(items, -1 if m.button == "up" else 1)
+
+    def on_theme(self):
+        for e in self.embeds.values():
+            e.vt.colors = (self.theme.fg, self.theme.bg)
+            self.tune(e)
+
+    def on_exit(self):
+        for e in list(self.embeds.values()) + [r[0] for r in self.runs.values()]:
+            e.kill()
+
+    # -- drawing
+    def draw(self, cv):
+        self.drain()
+        th = self.theme
+        W, H = self.w, self.h
+        now = time.monotonic()
+        if self.dialog:
+            self.dialog.tick(self)
+        cv.fill(0, 0, W, H, None)
+        narrow = W < 64
+        if narrow:
+            nav_w = W if self.focus == "nav" else 0
+        else:
+            longest = max(T.swidth(p.name) for p in self.pages) + 7
+            nav_w = max(20, min(longest, W // 3))
+        self.nav_w = nav_w
+        if nav_w:
+            self.draw_nav(cv, 0, 0, nav_w, H)
+        if not narrow:
+            cv.vline(nav_w, 0, H, th.border)
+        if not narrow or self.focus == "page":
+            px = nav_w + 1 if not narrow else 0
+            self.draw_page(cv, px, 0, W - px, H)
+        else:
+            self.rect = (0, 2, W, H - 3)
+        if self.popup:
+            self.popup.draw(self, cv)
+        if self.dialog:
+            self.dialog.draw(self, cv)
+            self.cursor = None
+        # toasts and jobs
+        self.toasts = [t for t in self.toasts if t[1] > now]
+        msg = None
+        if self.jobs:
+            msg = (f"{SPIN[int(now * 10) % len(SPIN)]} {self.jobs[-1]}…", False)
+        elif self.toasts:
+            msg = (self.toasts[-1][0], self.toasts[-1][2])
+        if msg:
+            text = " " + T.clip(msg[0], W - 4) + " "
+            bg = th.red if msg[1] else th.accent
+            cv.put(W - T.swidth(text) - 1, H - 1, text, th.accent_fg if not msg[1] else th.bg, bg, T.BOLD)
+
+    def draw_nav(self, cv, x, y, w, h):
+        th = self.theme
+        focused = self.focus == "nav"
+        cv.put(x + 2, y, "󰒓  Settings", th.accent, None, T.BOLD)
+        # search
+        sy = y + 1
+        if self.search is not None:
+            cv.put(x + 1, sy, " " + T.clip(self.search, w - 5), th.fg, None)
+            self.cursor = (min(x + 4 + T.swidth(self.search), x + w - 1), sy)
+            self.cursor_shape = 6
+        else:
+            cv.put(x + 1, sy, "  / search", th.muted)
+            self.hit(x, sy, w, 1, lambda: setattr(self, "search", "") or setattr(self, "focus", "nav"))
+        idx = self.nav_pages()
+        ly, lh = y + 3, h - 4
+        pos = idx.index(self.page_i) if self.page_i in idx else 0
+        if pos < self.nav_top:
+            self.nav_top = pos
+        if pos >= self.nav_top + lh:
+            self.nav_top = pos - lh + 1
+        self.nav_top = max(0, min(self.nav_top, max(0, len(idx) - lh)))
+        for r, i in enumerate(idx[self.nav_top:self.nav_top + lh]):
+            p = self.pages[i]
+            yy = ly + r
+            sel = i == self.page_i
+            hov = self.hovered(x, yy, w, 1)
+            bg = None
+            if sel:
+                bg = th.sel if focused else T.mix(th.bg, th.sel, 0.55)
+            elif hov:
+                bg = T.mix(th.bg, th.sel, 0.4)
+            if bg is not None:
+                cv.fill(x, yy, w, 1, bg)
+            if sel:
+                cv.put(x, yy, "▌", th.accent, bg)
+            cv.put(x + 2, yy, p.icon, th.accent if sel else th.fg_dim, bg)
+            cv.put(x + 5, yy, T.clip(p.name, w - 6), th.fg if sel or hov else th.fg_dim, bg, T.BOLD if sel else 0)
+            self.hit(x, yy, w, 1, lambda i=i: self.go(i, "page" if (W_narrow(self) or self.page_i == i) else "nav"))
+        if not idx:
+            cv.put(x + 2, ly, "nothing found", th.muted)
+        if h > 8:
+            hint = "/ search · q close" if focused else "Esc / ← list"
+            cv.put(x + 2, y + h - 1, T.clip(hint, w - 3), th.muted)
+
+    def draw_page(self, cv, x, y, w, h):
+        th = self.theme
+        p = self.page
+        narrow = self.w < 64
+        # title
+        tx = x + 2
+        if narrow:
+            cv.put(x + 1, y, "‹ ", th.accent, None, T.BOLD)
+            self.hit(x, y, 3, 1, lambda: setattr(self, "focus", "nav"))
+            tx = x + 3
+        cv.put(tx, y, p.icon + "  " + p.name, th.fg, None, T.BOLD)
+        run = self.runs.get(p.key)
+        sub = p.subtitle if not run else f"running: {run[1]}"
+        body_y = y + 1
+        if sub and h > 12:
+            cv.put(tx, y + 1, T.clip(sub, w - (tx - x) - 2), th.muted)
+            body_y = y + 2
+        prog_page = run is not None or p.embed or isinstance(p, (NetworkPage, SoundPage, MonitorPage))
+        tools = p.tools() if (prog_page and not run) else []
+        if run:
+            tools = [("‹ Back" if not run[0].alive else "Stop", lambda: self.close_run(p), False)]
+        if tools:
+            bx = tx
+            ty = body_y
+            for label, cb, on in tools:
+                lab = f" {label} "
+                lw = T.swidth(lab)
+                if bx + lw > x + w - 1:
+                    break
+                hov = self.hovered(bx, ty, lw, 1)
+                bg = th.accent if on else (th.bg_hl if not hov else T.mix(th.bg_hl, th.fg, 0.15))
+                cv.put(bx, ty, lab, th.accent_fg if on else th.fg, bg, T.BOLD if on else 0)
+                self.hit(bx, ty, lw, 1, cb)
+                bx += lw + 1
+            body_y += 2
+        foot = 1 if h > 8 else 0
+        bx0, bw, bh = x + (1 if prog_page else 1), w - 2, y + h - body_y - foot
+        self.rect = (x + 1, body_y, w - 2, bh)
+        if prog_page:
+            miss = None if run else p.missing()
+            if miss:
+                for i, l in enumerate(T.wrap(miss, bw - 4)):
+                    cv.put(tx, body_y + 1 + i, l, th.fg_dim)
+            else:
+                e = run[0] if run else self.embedded(p)
+                if e is not None:
+                    e.resize(bw, bh)
+                    cur = e.draw(cv, x + 1, body_y, th.fg, None, focused=self.focus == "page")
+                    if cur:
+                        self.cursor = cur
+                        self.cursor_shape = e.vt.cursor_shape
+                    if not e.alive:
+                        msg = f" {e.cmd if isinstance(e.cmd, str) else ' '.join(e.cmd[2:3])} ended · Enter: " + ("back" if run else "start again") + " "
+                        cv.put(x + 1 + max(0, (bw - T.swidth(msg)) // 2), body_y + bh - 1, T.clip(msg, bw), th.accent_fg, th.accent, T.BOLD)
+                        self.hit(x + 1, body_y + bh - 1, bw, 1, lambda: (self.close_run(p) if run else self.restart_embed(p)))
+            if foot:
+                hint = "Alt+← back to the list · keys go to the program" if self.focus == "page" else "Enter / click: use it"
+                cv.put(tx, y + h - 1, T.clip(hint, w - 30), th.muted)
+            return
+        # native page: maybe a picture on top, maybe a side panel, then the list
+        used = p.draw_custom(cv, x + 1, body_y, w - 2, bh)
+        ly = body_y + used
+        lh = bh - used
+        lw = w - 2
+        side = isinstance(p, WallpaperPage)
+        if side:
+            if w >= 80:
+                lw = max(30, (w - 2) * 2 // 5)
+                p.draw_side(cv, x + 2 + lw, ly, w - lw - 3, lh)
+            elif lh > 20:
+                ph = lh // 2
+                p.draw_side(cv, x + 1, ly + lh - ph, w - 2, ph)
+                lh -= ph
+        items = p.items()
+        p.lv.draw(self, cv, x + 1, ly, lw, lh, items, self.focus == "page")
+        if foot:
+            hint = {"nav": "→ / Enter: into the page"}.get(self.focus) or (
+                "↑↓ move · Enter change · ←→ step · Esc list" if not isinstance(p, KeysPage) else "type to search · Esc list")
+            if isinstance(p, WallpaperPage):
+                hint = "Enter use · c use with its colours · Esc list"
+            cv.put(tx, y + h - 1, T.clip(hint, w - 30), th.muted)
+
+
+def W_narrow(app):
+    return app.w < 64
+
+
+def main():
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help"):
+        with open(os.path.realpath(__file__)) as f:
+            print("\n".join(l[2:] for l in f.read().splitlines()[1:16]))
+        return 0
+    # Started inside a distrobox / toolbox container: the system's tools (nmtui, wiremix, pactl,
+    # hyprctl …) and its settings live on the host, so run there.
+    in_container = os.path.exists("/run/.containerenv") or os.path.exists("/.dockerenv")
+    if in_container and not os.environ.get("TUX_ON_HOST") and have("distrobox-host-exec"):
+        keep = [f"{k}={os.environ[k]}" for k in ("TERM", "KITTY_WINDOW_ID", "COLORTERM") if os.environ.get(k)]
+        os.execvp("distrobox-host-exec", ["distrobox-host-exec", "env", "TUX_ON_HOST=1"] + keep + ["python3",
+                                          os.path.realpath(__file__)] + args)
+    if not os.isatty(0):
+        return subprocess.call(["tux-term", "--class", "tux-float-big", "-e", os.path.realpath(__file__)] + args)
+    return Settings(args[0] if args else None).run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -21,7 +21,7 @@
 #   tux-ubuntuvm reset [--yes]      back to a fresh install, same settings
 #   tux-ubuntuvm delete [--yes] [--purge]   remove the VM; --purge also the downloaded images
 #   tux-ubuntuvm setup              install QEMU, an ISO tool and a viewer; join the kvm group
-#   tux-ubuntuvm --menu             the menu behind System menu → Virtual machines
+#   tux-ubuntuvm --menu             a menu of the same (Settings → Virtual machines has it all)
 #
 # You log in as yourself (same user name), password "ubuntu", sudo without a password.
 # SSH listens only on 127.0.0.1 and takes only the VM's own key (kept next to its disk).

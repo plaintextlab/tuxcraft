@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tux-drives — pick which drives mount by themselves.
 #
-#   tux-drives [--menu]            toggle drives in a menu (System menu → Drives)
+#   tux-drives [--menu]            toggle drives in a menu (Settings → Drives & printers)
 #   tux-drives list                show every drive and whether it automounts
 #   tux-drives on|off NAME|UUID    switch one drive (label, /dev/sdXN or UUID)
 #   tux-drives space [--menu]      used/free bar for every mounted drive (--menu: pick one to

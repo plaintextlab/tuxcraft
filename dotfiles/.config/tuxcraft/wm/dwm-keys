@@ -13,14 +13,14 @@
 #: Super+Shift+M          Audio visualizer (cava)
 #: Super+T                Notes (fzf picker)
 #: Super+Shift+T          New note
-#: Super+C                Calculator (qalc)
+#: Super+C                Calculator
 #: Super+.                Emoji picker (types it, and copies it)
 #: Super+V                Clipboard history
 #: Super+G                Drag shelf (park files, text, links; drag them out later). X11: shake while dragging
 #: Super+Z                Recent files (pick one to open it again)
 #: Super+Shift+Z          Recent programs (pick one to start it again)
 #: Super+K                This keybinding list
-#: Super+Escape           System menu (theme, font, update, snapshots, ...)
+#: Super+I / Super+Escape  Settings (Wi-Fi, sound, displays, theme, updates, VMs, ...)
 #: Super+Shift+L          Power menu (lock, logout, reboot, shutdown)
 #: Super+L                Lock screen
 #: Super+Alt+L            Lock keys only (screen stays visible: films keep playing)

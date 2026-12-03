@@ -2,7 +2,7 @@
 # tux-autologin — log in by itself at boot, locked: the desktop and everything that starts
 # with it load while you type your password on the lock screen.
 #
-#   tux-autologin [--menu]          switch it on/off from a menu (System menu → Auto login)
+#   tux-autologin [--menu]          switch it on/off from a menu (Settings → Privacy & security)
 #   tux-autologin status            on or off, and whether the disk is encrypted
 #   sudo tux-autologin on [USER]    switch on for USER (default: you)
 #   sudo tux-autologin off          back to the normal login screen

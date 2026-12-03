@@ -130,8 +130,11 @@ hl.bind(mod .. " + SHIFT + M", run(float .. "cava"))
 hl.bind(mod .. " + T", run(float .. "tux-notes"))
 --: Super+Shift+T          New note
 hl.bind(mod .. " + SHIFT + T", run(float .. "tux-notes --new"))
---: Super+C                Calculator (qalc)
-hl.bind(mod .. " + C", run(float .. "qalc"))
+--: Super+C                Calculator
+hl.bind(mod .. " + C", run("tux-term --class tux-calc -e tux-calc"))
+hl.bind("XF86Calculator", run("tux-term --class tux-calc -e tux-calc"))
+--: Super+I / Super+Escape  Settings (Wi-Fi, sound, displays, theme, updates, VMs, ...)
+hl.bind(mod .. " + I", run(big .. "tux-settings"))
 --: Super+.                Emoji picker (types it, and copies it)
 hl.bind(mod .. " + period", run("tux-emoji"))
 --: Super+V                Clipboard history
@@ -144,8 +147,7 @@ hl.bind(mod .. " + Z", run("tux-recent files"))
 hl.bind(mod .. " + SHIFT + Z", run("tux-recent apps"))
 --: Super+K                This keybinding list
 hl.bind(mod .. " + K", run("tux-keys"))
---: Super+Escape           System menu (theme, font, update, snapshots, ...)
-hl.bind(mod .. " + Escape", run("tux-control"))
+hl.bind(mod .. " + Escape", run(big .. "tux-settings"))
 --: Super+Shift+L          Power menu (lock, logout, reboot, shutdown)
 hl.bind(mod .. " + SHIFT + L", run("tux-power"))
 --: Super+L                Lock screen
@@ -292,6 +294,7 @@ local function rule(match, effects)
 end
 rule({ class = "^tux-float$" },     { float = true, size = { 1100, 700 }, center = true })
 rule({ class = "^tux-float-big$" }, { float = true, size = { 1400, 860 }, center = true })
+rule({ class = "^tux-calc$" },      { float = true, size = { 460, 640 }, center = true })
 rule({ modal = true },              { float = true, center = true })
 rule({ title = "^(Open|Save).*" },  { float = true, center = true })
 rule({ class = "^mpv$" },           { float = true, center = true })

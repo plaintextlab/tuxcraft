@@ -161,7 +161,7 @@ command there: tuxcraft detects that it is not on a live ISO and only sets up th
 9. **Browser** (Firefox, Chromium or Helium) and **optional extras** (firewall, Flatpak, wallpapers, Bluetooth, music, printing, dev tools, office, gaming, paru).
    *Music* (on by default) = **rmpc** + mpd with album art and a **cava** visualizer: **Super+M** opens it
    (`8` = full-screen visualizer), **Super+Shift+M** opens cava on its own. Pick the music folder with
-   **System menu → Sound → Music folder** or `tux-music folder ~/path` — no mpd.conf editing.
+   **Settings → Sound → Music folder** or `tux-music folder ~/path` — no mpd.conf editing.
    *Gaming* = Steam, gamemode, MangoHud, Heroic (Flatpak), plus the limits Proton needs (`vm.max_map_count`,
    open files); on Void also gamescope, Wine, winetricks, protontricks, vkBasalt and the 32-bit libraries.
    With the NVIDIA driver, the matching Flatpak GL runtime is installed so Flatpak games use the GPU,
@@ -169,7 +169,7 @@ command there: tuxcraft detects that it is not on a live ISO and only sets up th
    *Printing* and *Office* (LibreOffice) are on by default. Printing sets up CUPS with network
    (mDNS) and USB (ipp-usb) discovery and driverless IPP printing; printers found at install time
    get their vendor driver (hplip, escpr, brlaser, splix). At the first login, printers on the
-   network are added automatically; later, **System menu → Network & devices → Printers** or `tux-printer`.
+   network are added automatically; later, **Settings → Drives & printers** or `tux-printer`.
 10. Extra packages to **add**, packages to **leave out**
 
 Answers are saved to `/etc/tuxcraft/answers.conf` (without either password); reuse them for an
@@ -366,7 +366,7 @@ edit the colours, `tux-theme set <name>`.
 | Fallback kernel | Arch installs `linux` **and** `linux-lts` |
 | Debian | security updates install themselves; everything else waits for `sysup` |
 | Off-disk backups | `tux-backup` → incremental `btrfs send` to an external btrfs drive (rsync for other filesystems) |
-| Shutdown guard | logout / reboot / shutdown from the power menu first lists what would be lost (DaVinci Resolve, OBS recording, unsaved windows, file copies, package updates, VMs, downloads …) and asks; Cancel is the default. Edit the list: system menu → Settings → *Shutdown guard list*, or `~/.config/tuxcraft/power-guard.conf` |
+| Shutdown guard | logout / reboot / shutdown from the power menu first lists what would be lost (DaVinci Resolve, OBS recording, unsaved windows, file copies, package updates, VMs, downloads …) and asks; Cancel is the default. Edit the list: Settings → Privacy & security → *Ask before shutting down*, or `~/.config/tuxcraft/power-guard.conf` |
 | `rm` | aliased to `trash-put` in the shell (`rmf` for the real thing) |
 
 Snapshots live on the same disk. They protect against bad updates and mistakes, **not** against a
@@ -447,7 +447,7 @@ every app still runs from a terminal or a key. `tux-session-apps list` shows wha
 ## Admin rights without the password (`tux-uac`)
 
 Like Windows' UAC prompt: on by default, `sudo`, `pkexec` and the desktop's admin dialogs ask
-**Allow / Deny** instead of your password. `tux-uac off` (or System menu → Settings → *Admin
+**Allow / Deny** instead of your password. `tux-uac off` (or Settings → Privacy & security → *Admin
 rights*) brings the password back, and updates keep it off; `tux-uac on` turns it on again.
 On the desktop it is the themed rofi menu (as Super+D, in both desktops) with the command that
 wants the rights; in a text console it asks `Allow? [y/N]`. Deny, Esc or no answer in 60 s
@@ -473,7 +473,7 @@ is about as safe as sudo without a password.
 | Super+Enter | terminal | Super+D | launcher |
 | Super+Space / top-left corner | **workspace overview** (thumbnails, pick one) | Super+Q | close |
 | Super+E / Shift+E | Thunar / Thunar in /media | Super+B | browser |
-| Super+Escape | **system menu** | Super+U | **update (sysup)** |
+| Super+I / Super+Escape | **settings** | Super+U | **update (sysup)** |
 | Super+V | clipboard history | Print / Super+Print | screenshot / capture menu (Super+Shift+Print: start / stop recording) |
 | Super+Ctrl+T / F / W | theme / font / wallpaper | Super+Ctrl+N / B / A / M | network / bluetooth / audio / btop |
 | Super+Shift+L | power menu | Super+L | lock |
@@ -495,33 +495,34 @@ is about as safe as sudo without a password.
 | Command | Does |
 |---|---|
 | `sysup` | the one safe way to update |
-| `tux-update` | update tuxcraft itself (tools, configs, fixes) with your saved choices; same as the `--update` one-liner. Also in the System menu → Updates & backups → Update tuxcraft |
+| `tux-update` | update tuxcraft itself (tools, configs, fixes) with your saved choices; same as the `--update` one-liner. Also in Settings → Updates & backups |
 | `tux-snap` | list / create / diff / restore a file / rollback / clean |
 | `tux-backup [mountpoint]` | backup to an external drive |
 | `tux-watch CMD` | start a big program (`tux-watch steam`) with everything it prints shown live in a terminal window: errors in red, warnings in yellow, and how it ended (exit code or crash signal). The program runs on its own, so close the window any time and it keeps running. Saved under `~/.local/state/tuxcraft/watch` (last 20); `tux-watch --last` shows the newest again, `--here` watches in the current terminal |
 | `tux-display [mirror\|extend\|tv\|laptop\|audio\|status]` | external screens in dwm: a TV or monitor plugged in is mirrored by itself (started at login; `EXTERNAL_DISPLAY=extend` or `tv` in `~/.config/tuxcraft/state` picks another default), unplugging goes back to the laptop panel. If the TV lacks the laptop's resolution, the picture is scaled to fill it. Sound follows: the TV's HDMI sound becomes the output (playing streams move along) and the previous output comes back when it is unplugged; `EXTERNAL_AUDIO=off` leaves sound alone, `tux-display audio [on\|off]` switches now. Watches X's RandR events (`xev`), or asks X every 2 s without it |
 | `tux-recent files\|apps` | menus behind Super+Z / Super+Shift+Z. Files come from the list GTK apps keep (`~/.local/share/recently-used.xbel`: Thunar, LibreOffice, Mousepad, file dialogs, browser downloads) plus what mpv plays; programs are recorded by `tux-recent watch` (started at login) whenever a window opens, for every app with a launcher |
-| `tux-autologin [on\|off\|status]` | log in by itself at boot behind the lock screen, so the desktop and its autostart apps load while you type your password (System menu → Settings → Auto login). Uses greetd's one-time `[initial_session]`; after a logout the normal login screen is back. If the lock does not appear the session ends. The keyring asks for your password once, the first time an app needs it. Refuses on an unencrypted disk unless you add `--anyway` (the menu asks) |
-| `tux-drives [list\|on\|off NAME\|space]` | `space`: used/free bar per drive. Otherwise: choose which drives mount by themselves (System menu → Network & devices → Drives): internal ones go in `/etc/fstab` with `nofail` and mount at boot under `/media/<label>`; external ones are mounted by udiskie when plugged in, unless you switch them off |
+| `tux-autologin [on\|off\|status]` | log in by itself at boot behind the lock screen, so the desktop and its autostart apps load while you type your password (Settings → Privacy & security). Uses greetd's one-time `[initial_session]`; after a logout the normal login screen is back. If the lock does not appear the session ends. The keyring asks for your password once, the first time an app needs it. Refuses on an unencrypted disk unless you add `--anyway` (the menu asks) |
+| `tux-drives [list\|on\|off NAME\|space]` | `space`: used/free bar per drive. Otherwise: choose which drives mount by themselves (Settings → Drives & printers): internal ones go in `/etc/fstab` with `nofail` and mount at boot under `/media/<label>`; external ones are mounted by udiskie when plugged in, unless you switch them off |
 | `tux-phone [watch\|mount]` | Android phones (File transfer mode, MTP) mount by themselves when plugged in and show in Thunar's side pane; `tux-phone watch` is started at login, `mount` mounts the ones plugged in now. Unlock the phone the first time it asks |
 | `tux-theme`, `tux-font`, `tux-wallpaper` | look & feel |
 | `tux-dwm install` / `build` / `remove` | add the dwm session, rebuild it after editing its config, or take it out ([dwm](#dwm)) |
 | `tux-hypr dispatch\|windows\|layout\|floatall\|pin\|quit\|reload` | the Hyprland session's helper ([Hyprland](#hyprland)) |
 | `tux-uac on\|off\|status` | Allow / Deny instead of the password for admin rights ([tux-uac](#admin-rights-without-the-password-tux-uac)) |
 | `tux-session-apps apply\|list` | which launchers show in which session ([Each session lists its own apps](#each-session-lists-its-own-apps)) |
-| `tux-gitsetup` | sign in to GitHub once (browser + one-time code, also in the System menu): every repo then clones, pulls and pushes without a password; also sets your commit name and email (offers GitHub's private no-reply address). `status`, `logout` |
+| `tux-gitsetup` | sign in to GitHub once (browser + one-time code, also in Settings → Privacy & security): every repo then clones, pulls and pushes without a password; also sets your commit name and email (offers GitHub's private no-reply address). `status`, `logout` |
 | `tux-pkg install/remove/search/list` | one package command everywhere (`ii`, `rr`, `ss` aliases): host repo first, then Flathub, vendor repos (`data/vendor-repos.tsv`), Arch/Debian/Fedora repos and the AUR in distrobox "boxes"; `sysup` updates the boxes |
 | `tux-firewall [status\|on\|off\|allow\|deny]` | nftables firewall: incoming connections blocked except the ports you open to the LAN (`tux-firewall allow 8188/tcp`); SSH and LocalSend (53317 tcp+udp) are open by default. Never touches libvirt/docker rules |
 | `tux-upstream [status\|update\|install\|remove]` | Helium and LocalSend, which no distro packages, from their own GitHub releases into `/opt` (each download checked against GitHub's SHA-256). `sysup` runs `tux-upstream update`; KeePassXC and everything else update with the distro |
-| `tux-gamevm` | Windows gaming VM with GPU passthrough, single-GPU (desktop) or hybrid (laptop); see below. Appears in System menu → Virtual machines once created |
-| `tux-ubuntuvm` | a throwaway Ubuntu VM for experiments: reset to a fresh install in seconds, snapshots, delete; see below. System menu → Virtual machines |
+| `tux-gamevm` | Windows gaming VM with GPU passthrough, single-GPU (desktop) or hybrid (laptop); see below. Set up and created from Settings → Virtual machines |
+| `tux-ubuntuvm` | a throwaway Ubuntu VM for experiments: reset to a fresh install in seconds, snapshots, delete; see below. Settings → Virtual machines |
 | `tux-guard --list` / `--edit` | what would block a shutdown right now / edit the watch list |
 | `tux-gestures status` / `restart` | 4-finger touchpad swipes in dwm (Hyprland swipes by itself) (started at login when there is a touchpad): left / right = next / previous workspace, up = overview. Reads `libinput debug-events` (input group) and presses Super+Tab / Super+Shift+Tab / Super+Space, so 2- and 3-finger gestures are untouched. dwm does left / right itself when it was built with libinput's headers (`tux-dwm build`; the dwm packages bring them): the workspaces then follow the fingers live. `GESTURES=off`, `GESTURE_FINGERS=3` or `GESTURE_MIN=` (distance, default 150) in `~/.config/tuxcraft/state`; dwm's own finger count is `SWIPEFINGERS` in its `config.h` |
 | `tux-hotcorner` | hot corner like GNOME's in dwm (started at login): rest the mouse in the top-left corner for half a second and the workspace overview opens (the Super+Space grid); rest it there again to close it. Once per visit, not while a mouse button is held or a fullscreen window has focus. `HOT_CORNER=0` in `~/.config/tuxcraft/state` turns it off |
 | `tux-dwt status` / `restart` | touchpad off while typing (dwm), back 600 ms after the last key; `DWT_MS=` in `~/.config/tuxcraft/state` changes the delay, `0` turns it off |
 | `tux-awake status` / `restart` | no screen lock or blanking while something plays (a video in the browser, mpv, VLC, music), on battery too: a media player says it is playing (MPRIS) or a program sends sound that is not paused. Started at login; a screen you lock yourself still goes dark. `AWAKE_MEDIA=off` in `~/.config/tuxcraft/state` turns it off. Log: `~/.local/state/tuxcraft/awake.log` |
 | `tux-battery status` / `restart` | laptops: a notification when the charger comes out (charge and time left) and again when it goes back in; unplugged switches the power profile to power-saver, plugged in brings the previous one back (unless you picked another meanwhile). `BATTERY_SAVER=off` in the state file keeps the profile as it is |
-| `tux-control [look\|sound\|devices\|updates\|vms\|settings]` | the system menu (Super+Escape) from a terminal, or one of its groups directly. The top level has eight groups; each line lists what is inside, so typing e.g. `font` still finds it, and every group has a *Back* entry |
+| `tux-settings [PAGE]` | every setting in one window (Super+I, Super+Escape), GNOME Settings style in the terminal: Wi-Fi, Bluetooth, sound and the system monitor are wifitui / bluetui / wiremix / btop running inside it; displays (resolution, refresh, scale, rotation, arrangement, with a 15 s undo), drives & printers, appearance, wallpaper (real previews in kitty), default apps, desktop, keyboard shortcuts, power, privacy, updates, virtual machines (Ubuntu test VM, Windows gaming VM set-up), extra apps (Claude Desktop, DaVinci Resolve, web apps), about. Resizes with its window; a narrow one shows the list and the page one at a time. `PAGE`: network, sound, displays, devices, vms, extras, …|
+| `tux-calc [SUM]` | the calculator (Super+C): clickable buttons in the colour theme, big result, history, scientific keys once the window is wide; with a sum, prints the answer. Units and currencies go to qalc when installed |
 | `tux-claude-desktop` | Claude Desktop on any of the three distros (see below) |
 | `tux-davincibox` | DaVinci Resolve (Studio) in a container: install or upgrade from Blackmagic's zip, plus a file manager for the box (see below) |
 
@@ -594,7 +595,7 @@ Deactivate Studio (*Help ▸ DaVinci Resolve Studio License*) before `install --
 An Ubuntu VM to try things in and break: Ubuntu's official cloud image, run by QEMU/KVM as your
 own user (no root, no libvirt). The downloaded image is never changed. The VM writes to a thin layer
 on top of it, so **reset** gives you a fresh install in seconds with no new download. Everything is
-also in **System menu → Virtual machines → Ubuntu test VM**.
+also in **Settings → Virtual machines**.
 
 ```sh
 tux-ubuntuvm create                      # Ubuntu 26.04, 4 GiB RAM, 30 GiB disk; boots in ~20 s

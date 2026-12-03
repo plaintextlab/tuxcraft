@@ -182,7 +182,7 @@ EOF
   } >/etc/udev/rules.d/61-tux-gamevm-dgpu-seat.rules
   udevadm control --reload; udevadm trigger --subsystem-match=drm --subsystem-match=sound --action=change
 
-  # The system menu switches GPU modes (tux-gamevm gpu linux|vm) without a password prompt.
+  # Settings → Virtual machines switches GPU modes (tux-gamevm gpu linux|vm) without a password prompt.
   printf '%%wheel ALL=(root) NOPASSWD: /usr/local/bin/tux-gamevm gpu linux, /usr/local/bin/tux-gamevm gpu vm\n' \
     >/etc/sudoers.d/30-tux-gamevm-gpu
   chmod 440 /etc/sudoers.d/30-tux-gamevm-gpu
@@ -870,7 +870,7 @@ cmd_start() {
   local gui=0; [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]] && command -v notify-send >/dev/null && gui=1
   if [[ ${MODE:-single} == hybrid ]]; then
     local why=''
-    if [[ $(gpu_mode_get) == linux ]]; then why="The GPU is in Linux mode. Switch with 'tux-gamevm gpu vm' (system menu), then log out and in."
+    if [[ $(gpu_mode_get) == linux ]]; then why="The GPU is in Linux mode. Switch with 'tux-gamevm gpu vm' (Settings → Virtual machines), then log out and in."
     elif x_uses_dgpu; then why="The desktop still uses the NVIDIA GPU (GPU mode was just switched): log out and in first."; fi
     if [[ -n $why ]]; then ((gui)) && notify-send -u critical "Gaming VM" "$why"; die "$why"; fi
     ((gui)) && notify-send "Gaming VM" "Starting Windows on the NVIDIA GPU. Linux keeps running.
