@@ -33,12 +33,16 @@ MARK=/run/tux-uac   # "denied.<pid>": you said no to that request (read by the "
 
 die() { printf 'tux-uac: %s\n' "$*" >&2; exit 1; }
 
+# seteuid: without it pam_exec runs the command with the caller's REAL user id, which for sudo
+# and polkit's helper (both setuid root) is you, and bash then drops root too. tux-uac could
+# then neither read sudo's environment (to find the desktop) nor open the menu as you, so it
+# fell back to the password every time.
 block() {
   printf '%s\n' "$BEGIN" \
     'auth [success=ignore default=3] pam_succeed_if.so quiet user ingroup wheel' \
-    "auth [success=ignore default=2] pam_exec.so quiet $SELF can-ask" \
-    "auth [success=done default=ignore] pam_exec.so quiet $SELF ask" \
-    "auth [success=die default=ignore] pam_exec.so quiet $SELF denied" \
+    "auth [success=ignore default=2] pam_exec.so quiet seteuid $SELF can-ask" \
+    "auth [success=done default=ignore] pam_exec.so quiet seteuid $SELF ask" \
+    "auth [success=die default=ignore] pam_exec.so quiet seteuid $SELF denied" \
     "$END"
 }
 
