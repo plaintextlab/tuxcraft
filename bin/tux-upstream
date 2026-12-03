@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# tux-upstream [status|update|install NAME...|remove NAME...] — apps no distro packages, kept
+# up to date from their own GitHub releases: Helium (browser) and LocalSend (file sharing).
+#   status         what is installed, and the newest release of each (default)
+#   update         move every installed one to its newest release (sysup runs this)
+#   install NAME   install the newest release
+#   remove NAME    remove it again (its settings in your home folder stay)
+# Each download is checked against the SHA-256 GitHub records for the release file. They live in
+# /opt/NAME; KeePassXC and the rest come from the distro and update with the system.
+set -uo pipefail
+SHARE=${TUX_SHARE:-/usr/share/tuxcraft}
+# shellcheck source=../lib/upstream.sh
+. "$SHARE/lib/upstream.sh" 2>/dev/null || { echo "tux-upstream: $SHARE/lib/upstream.sh missing; run tux-update" >&2; exit 1; }
+
+say() { printf ':: %s\n' "$*"; }
+die() { printf 'tux-upstream: %s\n' "$*" >&2; exit 1; }
+need_root() { [[ $EUID -eq 0 ]] || exec sudo "$0" "$@"; }
+known() { up_meta "$1" >/dev/null || die "unknown app '$1' (known: $UP_APPS)"; }
+
+get() {  # get NAME : install or update NAME to the newest release
+  local name=$1 t tag rc=0
+  t=$(mktemp -d /tmp/tux-upstream.XXXXXX) || return 1
+  if tag=$(up_fetch_latest "$name" "$t/a"); then
+    up_put "$name" "$tag" "$t/a" && say "$name $tag installed" || rc=1
+  else rc=1; fi
+  rm -rf "$t"
+  return "$rc"
+}
+
+cmd_status() {
+  local name have latest
+  for name in $UP_APPS; do
+    have=$(up_installed "$name")
+    latest=$(up_latest "$name" 2>/dev/null | cut -d' ' -f1)
+    printf '  %-10s %-14s newest: %s\n' "$name" "${have:-not installed}" "${latest:-unknown (offline?)}"
+  done
+}
+
+cmd_update() {
+  local name have tag rc=0 any=0
+  for name in $UP_APPS; do
+    have=$(up_installed "$name"); [[ -n $have ]] || continue
+    any=1
+    up_links "$name"   # a launcher a package cleanup or an old version left out comes back
+    tag=$(up_latest "$name" | cut -d' ' -f1)
+    if [[ -z $tag ]]; then echo "tux-upstream: $name: could not check for a new release" >&2; rc=1; continue; fi
+    if up_newer "$tag" "$have"; then
+      say "$name $have → $tag"; get "$name" || rc=1
+    else
+      say "$name $have is the newest"
+    fi
+  done
+  ((any)) || say "nothing installed from upstream releases"
+  return "$rc"
+}
+
+case ${1:-status} in
+  status) cmd_status ;;
+  update) need_root "$@"; cmd_update ;;
+  install)
+    need_root "$@"; shift; [[ $# -gt 0 ]] || die "usage: tux-upstream install NAME..."
+    rc=0; for n in "$@"; do known "$n"; get "$n" || rc=1; done; exit "$rc" ;;
+  remove)
+    need_root "$@"; shift; [[ $# -gt 0 ]] || die "usage: tux-upstream remove NAME..."
+    for n in "$@"; do
+      known "$n"
+      rm -rf "${UP_ROOT:?}/$n"
+      rm -f "$UP_BIN/$n" "$UP_SHARE/applications/$n.desktop" "$UP_SHARE/icons/hicolor/256x256/apps/$n.png"
+      say "$n removed"
+    done ;;
+  -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command '$1' (status, update, install, remove)" ;;
+esac

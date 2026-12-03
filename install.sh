@@ -104,7 +104,7 @@ if ! command -v curl >/dev/null; then
   fi || { echo "Could not install curl (network?)" >&2; exit 1; }
 fi
 
-for f in ui core pins pkg disk bootstrap system gpu hwfix extras fonts desktop snapshots; do
+for f in ui core pins upstream pkg disk bootstrap system gpu hwfix extras fonts desktop snapshots; do
   # shellcheck source=/dev/null
   . "$TUX_SRC/lib/$f.sh"
 done

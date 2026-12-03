@@ -355,7 +355,7 @@ edit the colours, `tux-theme set <name>`.
 | Package snapshots | before/after every pacman (snap-pac) / apt (hook) / `sysup` (Void) transaction |
 | Boot a snapshot | GRUB → *tuxcraft snapshots* (grub-btrfs) |
 | Roll back | `tux-snap rollback <n>` → reboot. `/home` is never touched |
-| Updates | `sysup` (Super+U): battery/space checks, **Arch news gate**, update, flatpaks, cache cleanup, `.pacnew` report, reboot hint |
+| Updates | `sysup` (Super+U): battery/space checks, **Arch news gate**, update, flatpaks, Helium + LocalSend (`tux-upstream`), cache cleanup, `.pacnew` report, reboot hint |
 | Fallback kernel | Arch installs `linux` **and** `linux-lts` |
 | Debian | security updates install themselves; everything else waits for `sysup` |
 | Off-disk backups | `tux-backup` → incremental `btrfs send` to an external btrfs drive (rsync for other filesystems) |
@@ -505,6 +505,7 @@ is about as safe as sudo without a password.
 | `tux-gitsetup` | sign in to GitHub once (browser + one-time code, also in the System menu): every repo then clones, pulls and pushes without a password; also sets your commit name and email (offers GitHub's private no-reply address). `status`, `logout` |
 | `tux-pkg install/remove/search/list` | one package command everywhere (`ii`, `rr`, `ss` aliases): host repo first, then Flathub, vendor repos (`data/vendor-repos.tsv`), Arch/Debian/Fedora repos and the AUR in distrobox "boxes"; `sysup` updates the boxes |
 | `tux-firewall [status\|on\|off\|allow\|deny]` | nftables firewall: incoming connections blocked except the ports you open to the LAN (`tux-firewall allow 8188/tcp`); SSH and LocalSend (53317 tcp+udp) are open by default. Never touches libvirt/docker rules |
+| `tux-upstream [status\|update\|install\|remove]` | Helium and LocalSend, which no distro packages, from their own GitHub releases into `/opt` (each download checked against GitHub's SHA-256). `sysup` runs `tux-upstream update`; KeePassXC and everything else update with the distro |
 | `tux-gamevm` | Windows gaming VM with GPU passthrough, single-GPU (desktop) or hybrid (laptop); see below. Appears in System menu → Virtual machines once created |
 | `tux-ubuntuvm` | a throwaway Ubuntu VM for experiments: reset to a fresh install in seconds, snapshots, delete; see below. System menu → Virtual machines |
 | `tux-guard --list` / `--edit` | what would block a shutdown right now / edit the watch list |
