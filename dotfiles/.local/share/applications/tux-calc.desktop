@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Comment=Calculator in the colour theme
+Icon=accessories-calculator
+Exec=tux-term --class tux-calc -e tux-calc
+Terminal=false
+Categories=Utility;
