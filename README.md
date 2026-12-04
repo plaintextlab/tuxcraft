@@ -311,7 +311,9 @@ single or double click, Trash and Home icons, hidden files. Changes show at once
   Open file location (shortcuts), cut / copy / copy path, Rename (F2), Move to Trash (Delete;
   Shift+Delete deletes for good, after asking), Properties. Right-click the desktop: View (large /
   medium / small, auto arrange, align), Sort by, Refresh, Paste, Paste shortcut, New folder / text
-  document, open the folder or a terminal there, wallpaper and desktop settings.
+  document / **application shortcut** (pick installed apps from a searchable list; each lands
+  where you clicked and starts the app), open the folder or a terminal there, wallpaper and
+  desktop settings.
 - Drag files in from Thunar: moved on the same drive, copied from another, as in Windows (Ctrl
   copies, Shift moves, Ctrl+Shift links, Alt asks). Drag icons out to any app, into a folder icon,
   or onto the Trash. Cut / copy / paste works with Thunar both ways.

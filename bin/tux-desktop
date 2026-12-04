@@ -12,8 +12,8 @@
 The desktop shows one folder: ~/Desktop, or any folder you pick (Settings → Desktop icons). The
 icons stay where you drag them, on a grid. Double-click opens (or single-click, if you like);
 right-click has the rest: open with, cut / copy / paste, rename (F2), move to Trash (Delete),
-properties; on the empty desktop: view (icon size, auto arrange), sort by, new folder or
-document, paste, open the folder or a terminal there, wallpaper and settings. Drag files in from
+properties; on the empty desktop: view (icon size, auto arrange), sort by, new folder,
+document or application shortcut (a searchable list of installed apps), paste, open the folder or a terminal there, wallpaper and settings. Drag files in from
 Thunar (moved on the same drive, copied from another, like Windows; Ctrl copies, Shift moves,
 Ctrl+Shift links, Alt asks), drag icons out to any app, onto a folder icon or onto the Trash.
 
@@ -1705,6 +1705,110 @@ def gui_main(argv):
             self.reserve([name], cell)
             self.rename_next = name
 
+        # ---- application shortcuts (New → Application shortcut…)
+        def app_picker(self, cell):
+            """Pick installed apps (as the launcher lists them); each becomes a shortcut where you clicked."""
+            def filename(a):
+                try:
+                    return a.props.filename
+                except (AttributeError, TypeError):
+                    return None
+            apps = [a for a in Gio.AppInfo.get_all() if a.should_show() and filename(a)]
+            for a in apps:
+                a.tux_file = filename(a)
+
+            def keywords(a):
+                for get in (lambda: DesktopAppInfo.get_keywords(a), lambda: a.get_keywords()):
+                    try:
+                        return list(get() or [])
+                    except (AttributeError, TypeError):
+                        pass
+                return []
+            apps.sort(key=lambda a: (a.get_display_name() or "").casefold())
+            d = Gtk.Dialog(title="Add an application to the desktop")
+            d.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Add to desktop", Gtk.ResponseType.OK)
+            d.set_default_response(Gtk.ResponseType.OK)
+            d.set_default_size(460, 560)
+            d.set_position(Gtk.WindowPosition.CENTER)
+            d.set_keep_above(True)
+            box = d.get_content_area()
+            box.set_spacing(6)
+            box.set_border_width(8)
+            search = Gtk.SearchEntry(placeholder_text="Search apps")
+            box.pack_start(search, False, False, 0)
+            lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.MULTIPLE, activate_on_single_click=False)
+            for a in apps:
+                row = Gtk.ListBoxRow()
+                row.app = a
+                h = Gtk.Box(spacing=10)
+                h.set_border_width(4)
+                img = Gtk.Image.new_from_gicon(a.get_icon() or Gio.ThemedIcon.new("application-x-executable"),
+                                               Gtk.IconSize.DND)
+                img.set_pixel_size(32)
+                h.pack_start(img, False, False, 0)
+                v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+                name = Gtk.Label(label=a.get_display_name() or a.get_name(), xalign=0)
+                v.pack_start(name, False, False, 0)
+                desc = a.get_description() or ""
+                if desc:
+                    dl = Gtk.Label(label=desc, xalign=0, ellipsize=Pango.EllipsizeMode.END)
+                    dl.get_style_context().add_class("dim-label")
+                    v.pack_start(dl, False, False, 0)
+                h.pack_start(v, True, True, 0)
+                row.add(h)
+                row.words = " ".join(filter(None, [a.get_display_name(), a.get_name(), desc,
+                                                   " ".join(keywords(a)),
+                                                   a.get_executable()])).casefold()
+                lb.add(row)
+            lb.set_filter_func(lambda row: all(w in row.words for w in search.get_text().casefold().split()))
+            search.connect("search-changed", lambda *_: (lb.invalidate_filter(), self.select_first(lb)))
+            search.connect("activate", lambda *_: d.response(Gtk.ResponseType.OK))
+            lb.connect("row-activated", lambda *_: d.response(Gtk.ResponseType.OK))
+            sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            sw.add(lb)
+            box.pack_start(sw, True, True, 0)
+            hint = Gtk.Label(label="Ctrl+click picks several. Double-click or Enter adds.", xalign=0)
+            hint.get_style_context().add_class("dim-label")
+            box.pack_start(hint, False, False, 0)
+            d.show_all()
+            self.select_first(lb)
+            search.grab_focus()
+            ok = d.run() == Gtk.ResponseType.OK
+            chosen = [r.app for r in lb.get_selected_rows() if r.get_child_visible()] if ok else []
+            d.destroy()
+            if chosen:
+                self.add_app_shortcuts([a.tux_file for a in chosen], cell)
+
+        def select_first(self, lb):
+            for row in lb.get_children():
+                if row.get_child_visible():
+                    lb.unselect_all()
+                    lb.select_row(row)
+                    return
+
+        def add_app_shortcuts(self, files, cell):
+            have = {}
+            for n in os.listdir(self.cfg.dir):
+                p = os.path.join(self.cfg.dir, n)
+                if os.path.islink(p):
+                    have[os.path.realpath(p)] = n
+            new, already = [], []
+            for f in files:
+                if os.path.realpath(f) in have:
+                    already.append(have[os.path.realpath(f)])
+                    continue
+                name = unique_name(self.cfg.dir, os.path.basename(f))
+                try:
+                    os.symlink(f, os.path.join(self.cfg.dir, name))
+                except OSError as e:
+                    notify("Desktop", f"{os.path.basename(f)}: {e.strerror}", urgent=True)
+                    continue
+                have[os.path.realpath(f)] = name
+                new.append(name)
+            self.reserve(new, cell)
+            self.sel = set(new + already)
+            self.later("rescan", 120, self.rescan)
+
         # ---- menus
         def menu_item(self, menu, label, cb=None, sensitive=True, icon=None):
             mi = Gtk.MenuItem.new_with_mnemonic(label)
@@ -1814,6 +1918,8 @@ def gui_main(argv):
             new = self.sub(menu, "Ne_w")
             self.menu_item(new, "_Folder", lambda: self.new_folder(cell))
             self.menu_item(new, "_Text document", lambda: self.new_document(cell))
+            new.append(Gtk.SeparatorMenuItem())
+            self.menu_item(new, "_Application shortcut…", lambda: self.app_picker(cell))
             menu.append(Gtk.SeparatorMenuItem())
             self.menu_item(menu, "Open the desktop _folder", lambda: spawn(["xdg-open", cfg.dir]))
             self.menu_item(menu, "Open in _terminal", lambda: self.terminal(cfg.dir))
