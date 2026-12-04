@@ -122,6 +122,8 @@ case $session in
     # The screen-sharing portal must be Hyprland's (screen sharing, screenshots in browsers).
     command -v systemctl >/dev/null && systemctl --user restart xdg-desktop-portal-hyprland.service 2>/dev/null &
     once waybar
+    # Show desktop at the right end of waybar (hover: peek, click: show the desktop).
+    command -v tux-showdesktop >/dev/null && { pgrep -u "$UID" -f 'tux-showdesktop strip' >/dev/null || { sleep 1; tux-showdesktop strip; } & }
     once wl-paste --watch cliphist store
     # hypridle (lock after IDLE_LOCK_MIN, screens off 5 min later), paused while media plays.
     (( idle > 0 )) && tux-awake start

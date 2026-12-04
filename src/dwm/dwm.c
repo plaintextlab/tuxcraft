@@ -111,6 +111,13 @@
 #define XEMBED_EMBEDDED_VERSION (VERSION_MAJOR << 16) | VERSION_MINOR
 
 
+#ifndef DESKBTNW
+#define DESKBTNW 10   /* tuxcraft: width of the Show desktop button at the right end of the bar */
+#endif
+#ifndef PEEKMS
+#define PEEKMS 500    /* tuxcraft: rest the pointer on it this long to peek at the desktop */
+#endif
+
 /* enums */
 enum { CurNormal, CurResize, CurMove, CurLast }; /* cursor */
 enum { SchemeNorm, SchemeSel, SchemeStatus, SchemeTagsSel, SchemeTagsNorm, SchemeInfoSel, SchemeInfoNorm }; /* color schemes */
@@ -157,6 +164,7 @@ struct Client { /* a window that dwm is managing */
 	int hidden;    /* tuxcraft: moved off screen (its tag is not shown); _TUX_DWM_HIDDEN is set */
 	int glide;     /* tuxcraft: came back with its tag, _TUX_DWM_GLIDE is set until it next moves */
 	int leaving;   /* tuxcraft: sliding out with its tag (leaveframe), from lx0 to lx1, then parked */
+	unsigned int deskhide; /* tuxcraft: its tags while Show desktop hides it (tags is 0 then) */
 	int lx0, lx1, lpark;
 	int still;     /* tuxcraft: being moved or resized by hand, _TUX_DWM_STILL is set (no animation) */
 	long desktop; /* tuxcraft: last _NET_WM_DESKTOP written */
@@ -209,6 +217,7 @@ struct Monitor {
 	Client *tagmarked[32];
 	Monitor *next;
 	Window barwin;
+	Window deskwin; /* tuxcraft: the Show desktop button at the right end of the bar */
 	const Layout *lt[2];
 	/* tuxcraft: every tag keeps its own layout, master size and master count (dwm's pertag
 	 * patch, by tag index; the last slot is for several tags viewed at once). Saved in
@@ -279,6 +288,13 @@ static void grabbuttons(Client *c, int focused);
 static void grabkeys(void);
 static int ispanel(Client *c);
 static int isdesktop(Window w);
+static void drawdeskbtn(Monitor *m);
+static Monitor *deskbtnmon(Window w);
+static void leavenotify(XEvent *e);
+static void peek(int on);
+static int peekwait(void);
+static void peekcheck(void);
+static void showdesktop(void);
 static void placedesktop(int x, int y, int w, int h);
 static void replacedesktop(void);
 static void focusdesktop(void);
@@ -412,6 +428,10 @@ static int statussig;
 static pid_t statuspid = -1;
 static int keymode = 0; /* tuxcraft: 1 = resize mode (Super+R) */
 static Atom tuxcmdatom, tuxtagsatom, tuxviewatom, tuxhiddenatom, tuxglideatom, tuxstillatom;
+static Atom tuxpeekatom; /* tuxcraft: _TUX_PEEK, on the windows while the desktop is peeked at */
+static Monitor *deskhover;      /* tuxcraft: the Show desktop button under the pointer */
+static struct timespec peekt0;  /* when the pointer came to rest on it */
+static int peekarmed, peeking;
 static int leavenone; /* tuxcraft: park leaving windows at once (a touchpad drag already moved them) */
 static int screen;
 static int sw, sh;           /* X display screen geometry width, height */
@@ -430,6 +450,7 @@ static void (*handler[LASTEvent]) (XEvent *) = { /* maps X event type to matchin
 	[Expose] = expose, /* a part of the window needs to be redrawn */
 	[FocusIn] = focusin,
 	[KeyPress] = keypress, /* keyboard */
+	[LeaveNotify] = leavenotify, /* tuxcraft: the pointer leaves the Show desktop button */
 	[MappingNotify] = mappingnotify, /* keyboard mapping change */
 	[MapRequest] = maprequest, /* a new window needs to be mapped */
 	[MotionNotify] = motionnotify, /* mouse movement */
@@ -750,6 +771,11 @@ buttonpress(XEvent *e)
 	XButtonPressedEvent *ev = &e->xbutton;
 	char *text, *s, ch;
 
+	if (deskbtnmon(ev->window)) { /* tuxcraft: Show desktop */
+		if (ev->button == 1)
+			showdesktop();
+		return;
+	}
 	click = ClkRootWin;
 	/* focus monitor if necessary */
 	if ((m = wintomon(ev->window)) && m != selmon) {
@@ -774,8 +800,8 @@ buttonpress(XEvent *e)
 			arg.ui = 1 << i;
 		} else if (ev->x < x + TEXTW(selmon->ltsymbol) && selmon->showlayout)
 			click = ClkLtSymbol;
-		else if (ev->x > selmon->ww - statusw - getsystraywidth() && selmon->showstatus) {
-			x = selmon->ww - statusw - getsystraywidth();
+		else if (ev->x > selmon->ww - statusw - getsystraywidth() - DESKBTNW && selmon->showstatus) {
+			x = selmon->ww - statusw - getsystraywidth() - DESKBTNW;
 			click = ClkStatusText;
 			statussig = 0; /* statuscmd stuff */
 			for (text = s = stext; *s && x <= ev->x; s++) { /* loop through to determine which block was clicked */
@@ -865,6 +891,8 @@ cleanupmon(Monitor *mon)
 	}
 	XUnmapWindow(dpy, mon->barwin); /* hides statusbar associated w/ monitor */
 	XDestroyWindow(dpy, mon->barwin); /* deletes bar window from X server entirely */
+	if (mon->deskwin)
+		XDestroyWindow(dpy, mon->deskwin);
 	free(mon); /* free memory */
 }
 
@@ -941,6 +969,10 @@ clientmessage(XEvent *e)
 				|| cme->data.l[2] == netatom[NetWMSticky])
 			setsticky(c, (cme->data.l[0] == 1 || (cme->data.l[0] == 2 && !c->issticky)));
 	} else if (cme->message_type == netatom[NetActiveWindow]) {
+		if (c->deskhide) { /* tuxcraft: hidden by Show desktop: back where it was */
+			c->tags = c->deskhide;
+			c->deskhide = 0;
+		}
 		/* tuxcraft: go to the window's tag and focus it (rofi -show window, xdotool, apps) */
 		if (c->isscratch && !ISVISIBLE(c)) {
 			c->tags = c->mon->tagset[c->mon->seltags];
@@ -1183,6 +1215,7 @@ drawbar(Monitor *m) /* take a pointer to the monitor we want to draw the bar on 
 
 	if(showsystray && m == systraytomon(m) && !systrayonleft)
 		stw = getsystraywidth();
+	stw += DESKBTNW; /* tuxcraft: Show desktop at the very end */
 
 	/* draw status first so it can be overdrawn by tags later */
 	if (m == selmon && selmon->showstatus) { /* status is only drawn on selected monitor */
@@ -1251,6 +1284,7 @@ drawbar(Monitor *m) /* take a pointer to the monitor we want to draw the bar on 
 		}
 	}
 	drw_map(drw, m->barwin, 0, 0, m->ww - stw, bh);
+	drawdeskbtn(m);
 }
 
 void
@@ -1269,6 +1303,13 @@ enternotify(XEvent *e)
 	Monitor *m;
 	XCrossingEvent *ev = &e->xcrossing;
 
+	if ((m = deskbtnmon(ev->window))) { /* tuxcraft: peek after a moment's rest on Show desktop */
+		deskhover = m;
+		clock_gettime(CLOCK_MONOTONIC, &peekt0);
+		peekarmed = 1;
+		drawdeskbtn(m);
+		return;
+	}
 	if (swipebusy()) /* tuxcraft: windows slide under the pointer during a touchpad drag */
 		return;
 	if ((c = wintoclient(ev->window)) && c->leaving) /* tuxcraft: sliding out with its tag */
@@ -2206,10 +2247,12 @@ resize(Client *c, int x, int y, int w, int h, int interact)
 
 void
 resizebarwin(Monitor *m) {
-	unsigned int w = m->ww;
+	unsigned int w = m->ww - DESKBTNW;
 	if (showsystray && m == systraytomon(m) && !systrayonleft)
 		w -= getsystraywidth();
 	XMoveResizeWindow(dpy, m->barwin, m->wx, m->by, w, bh);
+	if (m->deskwin)
+		XMoveResizeWindow(dpy, m->deskwin, m->wx + m->ww - DESKBTNW, m->by, DESKBTNW, bh);
 }
 
 void
@@ -3030,6 +3073,123 @@ leavewait(void)
 	return left > 0 ? (int)left + 1 : 0;
 }
 
+/* tuxcraft: Show desktop, as in Windows: the slim button at the right end of the bar. Resting the
+ * pointer on it for PEEKMS peeks: every window gets _TUX_PEEK and picom fades it to almost
+ * nothing (dwm.conf), until the pointer leaves. A click hides every window (Show desktop); the
+ * next click, with nothing left on screen, brings them back. A hidden window keeps its tags in
+ * deskhide; asking for it (a launcher, a notification) or restarting dwm brings it back too. */
+
+static Monitor *
+deskbtnmon(Window w)
+{
+	Monitor *m;
+
+	if (!w)
+		return NULL;
+	for (m = mons; m; m = m->next)
+		if (w == m->deskwin)
+			return m;
+	return NULL;
+}
+
+void
+drawdeskbtn(Monitor *m)
+{
+	if (!m->deskwin || !m->showbar)
+		return;
+	drw_setscheme(drw, scheme[SchemeStatus]);
+	drw_rect(drw, 0, 0, DESKBTNW, bh, 1, 1);
+	if (deskhover == m) { /* hovered: the focused window's border colour, the theme's accent */
+		XSetForeground(dpy, drw->gc, scheme[SchemeSel][ColBorder].pixel);
+		XFillRectangle(dpy, drw->drawable, drw->gc, 0, 0, DESKBTNW, bh);
+	}
+	drw_setscheme(drw, scheme[SchemeStatus]);
+	drw_rect(drw, 0, bh / 5, 1, bh - 2 * (bh / 5), 1, 0); /* the thin line Windows draws */
+	drw_map(drw, m->deskwin, 0, 0, DESKBTNW, bh);
+}
+
+void
+leavenotify(XEvent *e)
+{
+	Monitor *m;
+
+	if (!(m = deskbtnmon(e->xcrossing.window)))
+		return;
+	peekarmed = 0;
+	deskhover = NULL;
+	peek(0);
+	drawdeskbtn(m);
+}
+
+void
+peek(int on)
+{
+	Monitor *m;
+	Client *c;
+	long one = 1;
+
+	if (!on)
+		peekarmed = 0;
+	if (on == peeking)
+		return;
+	peeking = on;
+	for (m = mons; m; m = m->next)
+		for (c = m->clients; c; c = c->next)
+			if (on && ISVISIBLE(c))
+				XChangeProperty(dpy, c->win, tuxpeekatom, XA_CARDINAL, 32, PropModeReplace,
+					(unsigned char *)&one, 1);
+			else if (!on)
+				XDeleteProperty(dpy, c->win, tuxpeekatom);
+	XFlush(dpy);
+}
+
+static int
+peekwait(void)
+{
+	double left;
+
+	if (!peekarmed)
+		return -1;
+	left = PEEKMS - leavesince(&peekt0);
+	return left > 0 ? (int)left + 1 : 0;
+}
+
+static void
+peekcheck(void)
+{
+	if (peekarmed && leavesince(&peekt0) >= PEEKMS) {
+		peekarmed = 0;
+		peek(1);
+	}
+}
+
+void
+showdesktop(void)
+{
+	Monitor *m;
+	Client *c;
+	int any = 0;
+
+	peekarmed = 0;
+	peek(0);
+	for (m = mons; m; m = m->next)
+		for (c = m->clients; c; c = c->next)
+			if (ISVISIBLE(c) && !c->issticky && !ispanel(c))
+				any = 1;
+	for (m = mons; m; m = m->next)
+		for (c = m->clients; c; c = c->next)
+			if (any && ISVISIBLE(c) && !c->issticky && !ispanel(c)) {
+				c->deskhide = c->tags;
+				c->tags = 0;
+			} else if (!any && c->deskhide) {
+				c->tags = c->deskhide;
+				c->deskhide = 0;
+			}
+	arrange(NULL);
+	focus(NULL);
+	updatedesktops();
+}
+
 static void
 leaveframe(void)
 {
@@ -3097,6 +3257,9 @@ run(void)
 		lw = leavewait();
 		if (lw >= 0 && (wait < 0 || lw < wait))
 			wait = lw;
+		lw = peekwait();
+		if (lw >= 0 && (wait < 0 || lw < wait))
+			wait = lw;
 		if (poll(pfd, n, wait) < 0 && errno != EINTR)
 			die("dwm: poll:");
 #ifdef TUXSWIPE
@@ -3106,6 +3269,7 @@ run(void)
 			swipeframe();
 #endif
 		leaveframe();
+		peekcheck();
 	}
 }
 
@@ -3369,6 +3533,7 @@ setup(void)
 	netatom[NetDesktopNames] = XInternAtom(dpy, "_NET_DESKTOP_NAMES", False);
 	netatom[NetWMDesktop] = XInternAtom(dpy, "_NET_WM_DESKTOP", False);
 	tuxcmdatom = XInternAtom(dpy, "_TUX_DWM_CMD", False);
+	tuxpeekatom = XInternAtom(dpy, "_TUX_PEEK", False);
 	tuxtagsatom = XInternAtom(dpy, "_TUX_DWM_TAGS", False);
 	tuxviewatom = XInternAtom(dpy, "_TUX_DWM_VIEW", False);
 	tuxhiddenatom = XInternAtom(dpy, "_TUX_DWM_HIDDEN", False);
@@ -3964,6 +4129,16 @@ updatebars(void)
 			XMapRaised(dpy, systray->win);	
 		XMapRaised(dpy, m->barwin);
 		XSetClassHint(dpy, m->barwin, &ch);
+		/* tuxcraft: Show desktop, the slim button at the right end of the bar (as in Windows) */
+		wa.event_mask = ButtonPressMask|ExposureMask|EnterWindowMask|LeaveWindowMask;
+		m->deskwin = XCreateWindow(dpy, root, m->wx + m->ww - DESKBTNW, m->by, DESKBTNW, bh, 0,
+				DefaultDepth(dpy, screen), CopyFromParent, DefaultVisual(dpy, screen),
+				CWOverrideRedirect|CWBackPixmap|CWEventMask, &wa);
+		XDefineCursor(dpy, m->deskwin, cursor[CurNormal]->cursor);
+		XSetClassHint(dpy, m->deskwin, &ch);
+		XStoreName(dpy, m->deskwin, "Show desktop");
+		XMapRaised(dpy, m->deskwin);
+		wa.event_mask = ButtonPressMask|ExposureMask;
 	}
 }
 
@@ -4218,7 +4393,7 @@ updatesystray(void)
 	XWindowChanges wc;
 	Client *i;
 	Monitor *m = systraytomon(NULL);
-	unsigned int x = m->mx + m->mw;
+	unsigned int x = m->mx + m->mw - DESKBTNW;
 	unsigned int sw = TEXTW(stext) - lrpad + systrayspacing;
 	unsigned int w = 1;
 
@@ -4509,7 +4684,7 @@ wintomon(Window w)
 	if (w == root && getrootptr(&x, &y))
 		return recttomon(x, y, 1, 1);
 	for (m = mons; m; m = m->next)
-		if (w == m->barwin)
+		if (w == m->barwin || w == m->deskwin)
 			return m;
 	if ((c = wintoclient(w)))
 		return c->mon;
@@ -4954,7 +5129,8 @@ resizedir(const Arg *arg)
 }
 
 /* Commands from scripts (tux-dwm cmd ...): the _TUX_DWM_CMD property on the root window.
- *   view N | layout NAME | sticky | floatall | bar | gaps | restart | quit | xrdb */
+ *   view N | layout NAME | sticky | floatall | bar | gaps | restart | quit | xrdb
+ *   showdesktop | peek on | peek off */
 void
 tuxcmd(const char *cmd)
 {
@@ -4988,6 +5164,12 @@ tuxcmd(const char *cmd)
 		togglebar(&a);
 	} else if (!strcmp(cmd, "gaps")) {
 		togglegaps(&a);
+	} else if (!strcmp(cmd, "showdesktop")) {
+		showdesktop();
+	} else if (!strcmp(cmd, "peek on")) {
+		peek(1);
+	} else if (!strcmp(cmd, "peek off")) {
+		peek(0);
 	}
 }
 
@@ -5016,7 +5198,7 @@ updatedesktops(void)
 			d = 0xFFFFFFFF;
 			if (!c->issticky && !c->isscratch)
 				for (i = 0; i < LENGTH(tags); i++)
-					if (c->tags & 1 << i) {
+					if ((c->deskhide ? c->deskhide : c->tags) & 1 << i) {
 						d = i;
 						break;
 					}
@@ -5071,7 +5253,7 @@ savestate(void)
 
 	for (m = mons; m; m = m->next)
 		for (c = m->clients, i = 0; c; c = c->next, i++) {
-			v[0] = c->tags;
+			v[0] = c->deskhide ? c->deskhide : c->tags; /* a restart brings hidden ones back */
 			v[1] = (c->isfloating && !c->isfullscreen ? 1 : 0) | (c->issticky ? 2 : 0);
 			v[2] = i;                          /* place in the tiling order */
 			v[3] = (long)(c->cfact * 1000.0 + 0.5);

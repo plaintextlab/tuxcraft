@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""tux-showdesktop — Show desktop, like Windows: the thin button at the right end of the bar.
+
+  tux-showdesktop [toggle]   hide every window on the screens (show the desktop); again brings them back
+  tux-showdesktop peek on|off  make the windows almost see-through (peek at the desktop) | solid again
+  tux-showdesktop strip      the button itself on Hyprland: a slim strip at the right end of waybar
+                             (tux-autostart starts it). Rest the pointer on it: peek; click: toggle
+
+dwm draws the button in its own bar and does all of this itself (tux-dwm cmd showdesktop, peek on|off);
+here those just pass through. On Hyprland the windows go to a hidden workspace (special:tuxdesk)
+and come back to the workspaces they were on; peeking tags them "tuxpeek", which a window rule in
+hyprland.lua makes 95% transparent. The wallpaper and the desktop icons (tux-desktop) show through.
+"""
+import json
+import os
+import subprocess
+import sys
+
+PEEK_MS = 500          # rest the pointer this long before peeking (Windows waits about as long)
+WIDTH = 10             # the strip, in pixels (dwm: DESKBTNW)
+SPECIAL = "special:tuxdesk"
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+SAVED = os.path.join(RUNTIME, "tux-showdesktop.json")
+
+
+def hyprland():
+    return bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"))
+
+
+def hj(what):
+    try:
+        return json.loads(subprocess.run(["hyprctl", "-j", what], capture_output=True, text=True).stdout or "null")
+    except (OSError, ValueError):
+        return None
+
+
+def batch(cmds):
+    if cmds:
+        subprocess.run(["hyprctl", "--batch", " ; ".join("dispatch " + c for c in cmds)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def lua_str(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def visible_windows():
+    """The windows on screen now: on a shown workspace (or a shown special one), not pinned."""
+    mons = hj("monitors") or []
+    shown = set()
+    for m in mons:
+        shown.add(m["activeWorkspace"]["id"])
+        sp = m.get("specialWorkspace") or {}
+        if sp.get("id") and sp.get("name") != SPECIAL:
+            shown.add(sp["id"])
+    return [c for c in hj("clients") or []
+            if c["mapped"] and not c["hidden"] and not c.get("pinned")
+            and c["workspace"]["id"] in shown and c["workspace"]["name"] != SPECIAL]
+
+
+def ws_target(ws):
+    return str(ws["id"]) if ws["id"] > 0 else ("name:" + ws["name"] if ws["id"] != 0 else ws["name"])
+
+
+def hypr_peek(on):
+    if on:
+        wins = visible_windows()
+        batch([f'hl.dsp.window.tag({{ window = "address:{c["address"]}", tag = "+tuxpeek" }})' for c in wins])
+    else:
+        batch([f'hl.dsp.window.tag({{ window = "address:{c["address"]}", tag = "-tuxpeek" }})'
+               for c in hj("clients") or [] if "tuxpeek" in (c.get("tags") or [])])
+
+
+def load_saved():
+    try:
+        with open(SAVED) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def hypr_toggle():
+    hypr_peek(False)
+    wins = visible_windows()
+    saved = load_saved()
+    if wins:
+        # Hide: remember where each window was, newest focus last so it ends up focused again.
+        wins.sort(key=lambda c: -c.get("focusHistoryID", 0))
+        have = {s["address"] for s in saved}
+        saved += [{"address": c["address"], "ws": ws_target(c["workspace"])}
+                  for c in wins if c["address"] not in have]
+        batch([f'hl.dsp.window.move({{ window = "address:{c["address"]}", workspace = {lua_str(SPECIAL)}, follow = false }})'
+               for c in wins])
+        with open(SAVED, "w") as f:
+            json.dump(saved, f)
+        return
+    # Nothing on screen: bring back what we hid (the ones still hidden and still open).
+    hidden = {c["address"] for c in hj("clients") or [] if c["workspace"]["name"] == SPECIAL}
+    back = [s for s in saved if s["address"] in hidden]
+    cmds = [f'hl.dsp.window.move({{ window = "address:{s["address"]}", workspace = {lua_str(s["ws"])}, follow = false }})'
+            for s in back]
+    if back:
+        cmds.append(f'hl.dsp.focus({{ window = "address:{back[-1]["address"]}" }})')
+    batch(cmds)
+    try:
+        os.remove(SAVED)
+    except OSError:
+        pass
+
+
+def theme_colors():
+    """accent and fg_dim from waybar's colors.css (tux-theme writes it), for the strip."""
+    cols = {"accent": "#7aa2f7", "fg_dim": "#9aa5ce"}
+    path = os.path.expanduser("~/.config/waybar/colors.css")
+    try:
+        for line in open(path):
+            p = line.split()
+            if len(p) >= 3 and p[0] == "@define-color" and p[1] in cols:
+                cols[p[1]] = p[2].rstrip(";")
+    except OSError:
+        pass
+    return cols
+
+
+def strip():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GtkLayerShell", "0.1")
+    from gi.repository import Gtk, Gdk, GLib, Gio, GtkLayerShell as L
+
+    cols = theme_colors()
+
+    def rgba(s, a):
+        c = Gdk.RGBA()
+        c.parse(s)
+        c.alpha = a
+        return c
+
+    def bar_height():
+        for v in (hj("layers") or {}).values():
+            for xs in v.get("levels", {}).values():
+                for x in xs:
+                    if x.get("namespace") == "waybar" and x.get("y") == 0 and x.get("h", 0) < 100:
+                        return x["h"]
+        return 30
+
+    class Strip(Gtk.Window):
+        def __init__(self, monitor):
+            super().__init__()
+            self.hover = False
+            self.timer = 0
+            self.peeking = False
+            L.init_for_window(self)
+            L.set_namespace(self, "tux-showdesktop")
+            L.set_layer(self, L.Layer.TOP)
+            L.set_monitor(self, monitor)
+            L.set_anchor(self, L.Edge.TOP, True)
+            L.set_anchor(self, L.Edge.RIGHT, True)
+            L.set_exclusive_zone(self, -1)
+            L.set_keyboard_mode(self, L.KeyboardMode.NONE)
+            self.set_app_paintable(True)
+            vis = self.get_screen().get_rgba_visual()
+            if vis:
+                self.set_visual(vis)
+            self.set_tooltip_text("Show desktop")
+            self.set_size_request(WIDTH, bar_height())
+            self.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK
+                            | Gdk.EventMask.BUTTON_PRESS_MASK)
+            self.connect("draw", self.on_draw)
+            self.connect("enter-notify-event", self.on_enter)
+            self.connect("leave-notify-event", self.on_leave)
+            self.connect("button-press-event", self.on_click)
+            self.show_all()
+
+        def on_draw(self, w, cr):
+            h = self.get_allocated_height()
+            cr.set_operator(0)  # CLEAR
+            cr.paint()
+            cr.set_operator(2)  # OVER
+            if self.hover:
+                Gdk.cairo_set_source_rgba(cr, rgba(cols["accent"], 0.55))
+                cr.rectangle(0, 0, WIDTH, h)
+                cr.fill()
+            Gdk.cairo_set_source_rgba(cr, rgba(cols["fg_dim"], 0.45))
+            cr.rectangle(0, 4, 1, h - 8)
+            cr.fill()
+            return True
+
+        def stop_timer(self):
+            if self.timer:
+                GLib.source_remove(self.timer)
+                self.timer = 0
+
+        def on_enter(self, *a):
+            self.hover = True
+            self.queue_draw()
+            self.stop_timer()
+            self.timer = GLib.timeout_add(PEEK_MS, self.start_peek)
+
+        def start_peek(self):
+            self.timer = 0
+            if self.hover:
+                self.peeking = True
+                hypr_peek(True)
+            return False
+
+        def on_leave(self, w, ev):
+            if ev.detail == Gdk.NotifyType.INFERIOR:
+                return
+            self.hover = False
+            self.queue_draw()
+            self.stop_timer()
+            if self.peeking:
+                self.peeking = False
+                hypr_peek(False)
+
+        def on_click(self, w, ev):
+            if ev.button == 1 and ev.type == Gdk.EventType.BUTTON_PRESS:
+                self.stop_timer()
+                self.peeking = False
+                hypr_toggle()
+            return True
+
+    strips = []
+
+    def rebuild(*a):
+        for s in strips:
+            s.destroy()
+        strips.clear()
+        disp = Gdk.Display.get_default()
+        for i in range(disp.get_n_monitors()):
+            strips.append(Strip(disp.get_monitor(i)))
+        return False
+
+    def raise_all():
+        # waybar came back (restarted, or a theme change): map again so the strip sits on top.
+        for s in strips:
+            s.hide()
+            s.set_size_request(WIDTH, bar_height())
+            s.show_all()
+        return False
+
+    # Hyprland's event socket: put the strip back over waybar when waybar maps again.
+    sock = os.path.join(RUNTIME, "hypr", os.environ["HYPRLAND_INSTANCE_SIGNATURE"], ".socket2.sock")
+    try:
+        conn = Gio.SocketClient().connect(Gio.UnixSocketAddress.new(sock), None)
+        stream = Gio.DataInputStream.new(conn.get_input_stream())
+
+        def on_line(src, res):
+            try:
+                line, _ = src.read_line_finish_utf8(res)
+            except GLib.Error:
+                return
+            if line is None:
+                return
+            if line.startswith("openlayer>>waybar"):
+                GLib.timeout_add(300, raise_all)
+            src.read_line_async(GLib.PRIORITY_DEFAULT, None, on_line)
+
+        stream.read_line_async(GLib.PRIORITY_DEFAULT, None, on_line)
+    except GLib.Error:
+        conn = None
+
+    disp = Gdk.Display.get_default()
+    disp.connect("monitor-added", lambda *a: GLib.timeout_add(500, rebuild))
+    disp.connect("monitor-removed", lambda *a: GLib.timeout_add(500, rebuild))
+    rebuild()
+    Gtk.main()
+
+
+def main():
+    args = sys.argv[1:] or ["toggle"]
+    cmd = args[0]
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    if not hyprland():
+        # dwm: its bar has the button; these are the same actions.
+        if cmd == "toggle":
+            os.execvp("tux-dwm", ["tux-dwm", "cmd", "showdesktop"])
+        if cmd == "peek" and len(args) > 1 and args[1] in ("on", "off"):
+            os.execvp("tux-dwm", ["tux-dwm", "cmd", "peek " + args[1]])
+        if cmd == "strip":
+            return  # dwm draws its own
+    else:
+        if cmd == "toggle":
+            return hypr_toggle()
+        if cmd == "peek" and len(args) > 1 and args[1] in ("on", "off"):
+            return hypr_peek(args[1] == "on")
+        if cmd == "strip":
+            return strip()
+    sys.exit(__doc__.strip())
+
+
+if __name__ == "__main__":
+    main()

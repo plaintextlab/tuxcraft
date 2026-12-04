@@ -343,6 +343,10 @@ for _, ns in ipairs({ "waybar", "rofi", "launcher", "notifications" }) do
 end
 -- Desktop icons (tux-desktop, bottom layer): there from the start, no sliding in.
 hl.layer_rule({ match = { namespace = "tux-desktop" }, no_anim = true })
+-- Show desktop (the strip at the right end of waybar, tux-showdesktop): resting the pointer there
+-- tags the windows "tuxpeek", and this makes them almost see-through, a peek at the desktop.
+rule({ tag = "tuxpeek" }, { opacity = "0.05 override 0.05 override" })
+hl.layer_rule({ match = { namespace = "tux-showdesktop" }, no_anim = true })
 
 ------------------------------------------------------------------ start
 hl.on("hyprland.start", function()

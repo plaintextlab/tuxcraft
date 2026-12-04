@@ -322,6 +322,13 @@ single or double click, Trash and Home icons, hidden files. Changes show at once
 - dwm keeps it under every window and below the bar; Hyprland has it on the layer under the windows.
   `tux-desktop --help` lists the settings (`DESKTOP_*` in `~/.config/tuxcraft/state`).
 
+**Show desktop**, like Windows: the thin button at the very right end of the bar (dwm's bar and
+waybar). Rest the pointer on it for half a second and every window turns almost see-through, a peek
+at the desktop; move away and they come back. Click it and the windows get out of the way; click
+again and they return where they were. dwm draws the button
+itself (picom does the fading); on Hyprland `tux-showdesktop strip` draws it over waybar and the
+windows wait on a hidden workspace. `tux-showdesktop` from a key or script does the same as a click.
+
 **TUI apps:** yazi (files), btop, lazygit, wifitui (Wi-Fi; nmtui for wired/VPN), bluetui, wiremix/pulsemixer, ncdu, micro + neovim,
 fzf, bat, eza, fd, ripgrep, zoxide, starship, fastfetch, calcurse, qalc, tealdeer, tmux, rmpc, cava.
 glow reads Markdown: `md README.md` to scroll one file, `md` to browse every `.md` file below
@@ -522,6 +529,7 @@ is about as safe as sudo without a password.
 | `tux-update` | update tuxcraft itself (tools, configs, fixes) with your saved choices; same as the `--update` one-liner. Also in Settings → Updates & backups |
 | `tux-snap` | list / create / diff / restore a file / rollback / clean |
 | `tux-desktop on\|off\|send FILE…\|arrange` | desktop icons: turn them on or off, put shortcuts on the desktop, line them up (Settings → Desktop icons) |
+| `tux-showdesktop [toggle]\|peek on\|off` | Show desktop, like the button at the right end of the bar: hide the windows or bring them back; peek through them |
 | `tux-backup [mountpoint]` | backup to an external drive |
 | `tux-watch CMD` | start a big program (`tux-watch steam`) with everything it prints shown live in a terminal window: errors in red, warnings in yellow, and how it ended (exit code or crash signal). The program runs on its own, so close the window any time and it keeps running. Saved under `~/.local/state/tuxcraft/watch` (last 20); `tux-watch --last` shows the newest again, `--here` watches in the current terminal |
 | `tux-display [mirror\|extend\|tv\|laptop\|audio\|status]` | external screens in dwm: a TV or monitor plugged in is mirrored by itself (started at login; `EXTERNAL_DISPLAY=extend` or `tv` in `~/.config/tuxcraft/state` picks another default), unplugging goes back to the laptop panel. If the TV lacks the laptop's resolution, the picture is scaled to fill it. Sound follows: the TV's HDMI sound becomes the output (playing streams move along) and the previous output comes back when it is unplugged; `EXTERNAL_AUDIO=off` leaves sound alone, `tux-display audio [on\|off]` switches now. Watches X's RandR events (`xev`), or asks X every 2 s without it |

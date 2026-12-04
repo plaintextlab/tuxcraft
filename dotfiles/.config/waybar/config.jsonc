@@ -30,7 +30,8 @@
     "custom/power",
     "custom/record",
     "custom/clock",
-    "tray"
+    "tray",
+    "custom/showdesktop"
   ],
   "hyprland/workspaces": {
     "disable-scroll": false,
@@ -187,6 +188,13 @@
     "on-click-right": "tux-dwmbar click battery 3",
     "on-scroll-up": "tux-dwmbar click battery 4",
     "on-scroll-down": "tux-dwmbar click battery 5"
+  },
+  // Show desktop, at the very right end like Windows. This only makes room: tux-showdesktop strip
+  // (tux-autostart) draws the button over it, peeks when you rest the pointer there, and clicks.
+  "custom/showdesktop": {
+    "format": " ",
+    "tooltip": false,
+    "on-click": "tux-showdesktop toggle"
   },
   "custom/power": {
     "exec": "tux-dwmbar waybar power",
