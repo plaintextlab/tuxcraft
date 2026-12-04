@@ -281,6 +281,8 @@ picked and downloaded by `tux-theme`); `CURSOR=Adwaita` in the state file keeps 
   - **Extract audio**: saves the sound as `name (audio).m4a` (`.mp3`, `.opus`, `.flac`, `.wav` … to
     match the track); a video with several audio tracks gives one file per track.
 - **Set as wallpaper** (one image).
+- **Send to Desktop** (any files and folders): a shortcut (a link) on the desktop, like Windows' Send
+  to → Desktop. Shown with a small arrow; removing it from the desktop leaves the original alone.
 - **Tags** (any files and folders), like Finder's tags, named by you ("Taxes", "Current projects"):
   - **Add tag…** picks one of your tags, or type a new name to make one. **Remove tag…**, and
     **Manage tags…** to rename one, change its colour or delete it (the files stay).
@@ -297,6 +299,26 @@ picked and downloaded by `tux-theme`); `CURSOR=Adwaita` in the state file keeps 
     space inside it (X11; on Wayland it opens a new window there).
   - `tux-tag --help` for the same from a terminal.
 - **Open With → Glow** (Markdown files): reads the file in the terminal, rendered; `q` closes it.
+
+**Desktop icons** (`tux-desktop`), like Windows: the files and folders of one folder on the
+wallpaper, in dwm and Hyprland. `~/Desktop` by default, or **any folder** you pick (Home, Downloads,
+a project…). Turn them on or off and change everything in **Settings → Desktop icons**: the folder,
+icon size, space between columns and rows, lines of text, text size, auto arrange, sort order,
+single or double click, Trash and Home icons, hidden files. Changes show at once.
+- Icons stay where you drag them, on a grid; new ones fill the first free spot. Pictures, videos
+  and PDFs show thumbnails (the same as Thunar's).
+- Double-click opens (apps' `.desktop` launchers start the app). Right-click an icon: Open with,
+  Open file location (shortcuts), cut / copy / copy path, Rename (F2), Move to Trash (Delete;
+  Shift+Delete deletes for good, after asking), Properties. Right-click the desktop: View (large /
+  medium / small, auto arrange, align), Sort by, Refresh, Paste, Paste shortcut, New folder / text
+  document, open the folder or a terminal there, wallpaper and desktop settings.
+- Drag files in from Thunar: moved on the same drive, copied from another, as in Windows (Ctrl
+  copies, Shift moves, Ctrl+Shift links, Alt asks). Drag icons out to any app, into a folder icon,
+  or onto the Trash. Cut / copy / paste works with Thunar both ways.
+- Keys after a click on the desktop: arrows, Enter, F2, Delete, Ctrl+A / C / X / V, Ctrl+Shift+N
+  (new folder), a letter jumps to the next icon starting with it.
+- dwm keeps it under every window and below the bar; Hyprland has it on the layer under the windows.
+  `tux-desktop --help` lists the settings (`DESKTOP_*` in `~/.config/tuxcraft/state`).
 
 **TUI apps:** yazi (files), btop, lazygit, wifitui (Wi-Fi; nmtui for wired/VPN), bluetui, wiremix/pulsemixer, ncdu, micro + neovim,
 fzf, bat, eza, fd, ripgrep, zoxide, starship, fastfetch, calcurse, qalc, tealdeer, tmux, rmpc, cava.
@@ -497,6 +519,7 @@ is about as safe as sudo without a password.
 | `sysup` | the one safe way to update |
 | `tux-update` | update tuxcraft itself (tools, configs, fixes) with your saved choices; same as the `--update` one-liner. Also in Settings → Updates & backups |
 | `tux-snap` | list / create / diff / restore a file / rollback / clean |
+| `tux-desktop on\|off\|send FILE…\|arrange` | desktop icons: turn them on or off, put shortcuts on the desktop, line them up (Settings → Desktop icons) |
 | `tux-backup [mountpoint]` | backup to an external drive |
 | `tux-watch CMD` | start a big program (`tux-watch steam`) with everything it prints shown live in a terminal window: errors in red, warnings in yellow, and how it ended (exit code or crash signal). The program runs on its own, so close the window any time and it keeps running. Saved under `~/.local/state/tuxcraft/watch` (last 20); `tux-watch --last` shows the newest again, `--here` watches in the current terminal |
 | `tux-display [mirror\|extend\|tv\|laptop\|audio\|status]` | external screens in dwm: a TV or monitor plugged in is mirrored by itself (started at login; `EXTERNAL_DISPLAY=extend` or `tv` in `~/.config/tuxcraft/state` picks another default), unplugging goes back to the laptop panel. If the TV lacks the laptop's resolution, the picture is scaled to fill it. Sound follows: the TV's HDMI sound becomes the output (playing streams move along) and the previous output comes back when it is unplugged; `EXTERNAL_AUDIO=off` leaves sound alone, `tux-display audio [on\|off]` switches now. Watches X's RandR events (`xev`), or asks X every 2 s without it |
@@ -521,7 +544,7 @@ is about as safe as sudo without a password.
 | `tux-dwt status` / `restart` | touchpad off while typing (dwm), back 600 ms after the last key; `DWT_MS=` in `~/.config/tuxcraft/state` changes the delay, `0` turns it off |
 | `tux-awake status` / `restart` | no screen lock or blanking while something plays (a video in the browser, mpv, VLC, music), on battery too: a media player says it is playing (MPRIS) or a program sends sound that is not paused. Started at login; a screen you lock yourself still goes dark. `AWAKE_MEDIA=off` in `~/.config/tuxcraft/state` turns it off. Log: `~/.local/state/tuxcraft/awake.log` |
 | `tux-battery status` / `restart` | laptops: a notification when the charger comes out (charge and time left) and again when it goes back in; unplugged switches the power profile to power-saver, plugged in brings the previous one back (unless you picked another meanwhile). `BATTERY_SAVER=off` in the state file keeps the profile as it is |
-| `tux-settings [PAGE]` | every setting in one window (Super+I, Super+Escape), GNOME Settings style in the terminal: Wi-Fi, Bluetooth, sound and the system monitor are wifitui / bluetui / wiremix / btop running inside it; displays (resolution, refresh, scale, rotation, arrangement, with a 15 s undo), drives & printers, appearance, wallpaper (real previews in kitty), default apps, desktop, workspace rules (which app opens on which workspace, e.g. Steam on 3: one file, `~/.config/tuxcraft/workspace-rules`, for dwm and Hyprland), keyboard shortcuts, power, privacy, updates, virtual machines (Ubuntu test VM, Windows gaming VM set-up), extra apps (Claude Desktop, DaVinci Resolve, web apps), about. Resizes with its window; a narrow one shows the list and the page one at a time. `PAGE`: network, sound, displays, devices, vms, extras, …|
+| `tux-settings [PAGE]` | every setting in one window (Super+I, Super+Escape), GNOME Settings style in the terminal: Wi-Fi, Bluetooth, sound and the system monitor are wifitui / bluetui / wiremix / btop running inside it; displays (resolution, refresh, scale, rotation, arrangement, with a 15 s undo), drives & printers, appearance, wallpaper (real previews in kitty), default apps, desktop, desktop icons (folder, size, spacing, arranging), workspace rules (which app opens on which workspace, e.g. Steam on 3: one file, `~/.config/tuxcraft/workspace-rules`, for dwm and Hyprland), keyboard shortcuts, power, privacy, updates, virtual machines (Ubuntu test VM, Windows gaming VM set-up), extra apps (Claude Desktop, DaVinci Resolve, web apps), about. Resizes with its window; a narrow one shows the list and the page one at a time. `PAGE`: network, sound, displays, devices, vms, extras, …|
 | `tux-calc [SUM]` | the calculator (Super+C): clickable buttons in the colour theme, big result, history, scientific keys once the window is wide; with a sum, prints the answer. Units and currencies go to qalc when installed |
 | `tux-claude-desktop` | Claude Desktop on any of the three distros (see below) |
 | `tux-davincibox` | DaVinci Resolve (Studio) in a container: install or upgrade from Blackmagic's zip, plus a file manager for the box (see below) |

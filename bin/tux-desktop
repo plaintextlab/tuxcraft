@@ -1,0 +1,1874 @@
+#!/usr/bin/env python3
+"""tux-desktop — icons on the desktop, like Windows: files and folders you can click, drag and arrange.
+
+  tux-desktop [start]        show the icons (tux-autostart runs it; one per session)
+  tux-desktop on | off       turn the desktop icons on or off (remembered)
+  tux-desktop send FILE…     put a shortcut (a link) to these on the desktop (Thunar: Send to Desktop)
+  tux-desktop arrange        line the icons up again in sort order
+  tux-desktop reload | quit  read the settings again | take the icons away for this session
+  tux-desktop dir            the desktop folder
+  tux-desktop pick-folder    choose the desktop folder in a dialog (prints it; Settings uses this)
+
+The desktop shows one folder: ~/Desktop, or any folder you pick (Settings → Desktop icons). The
+icons stay where you drag them, on a grid. Double-click opens (or single-click, if you like);
+right-click has the rest: open with, cut / copy / paste, rename (F2), move to Trash (Delete),
+properties; on the empty desktop: view (icon size, auto arrange), sort by, new folder or
+document, paste, open the folder or a terminal there, wallpaper and settings. Drag files in from
+Thunar (moved on the same drive, copied from another, like Windows; Ctrl copies, Shift moves,
+Ctrl+Shift links, Alt asks), drag icons out to any app, onto a folder icon or onto the Trash.
+
+Settings live in ~/.config/tuxcraft/state and apply at once (Settings → Desktop icons):
+  DESKTOP_ICONS on/off            DESKTOP_DIR folder (empty: XDG desktop folder, ~/Desktop)
+  DESKTOP_ICON_SIZE px (48)       DESKTOP_SPACING_X / DESKTOP_SPACING_Y px between icons (16 / 8)
+  DESKTOP_LABEL_LINES 1-4 (2)     DESKTOP_TEXT_SIZE pt (0: the system font size)
+  DESKTOP_SORT name/type/size/date  DESKTOP_AUTO_ARRANGE on/off (off: icons stay where dropped)
+  DESKTOP_CLICK double/single     DESKTOP_HIDDEN on/off (hidden files)
+  DESKTOP_TRASH_ICON on/off (on)  DESKTOP_HOME_ICON on/off (off)
+Where each icon sits: ~/.local/state/tuxcraft/desktop-icons.json.
+
+X11 (dwm): a window of type _NET_WM_WINDOW_TYPE_DESKTOP, which dwm keeps under every window and
+below its bar. Wayland (Hyprland): a layer-shell surface on the bottom layer (gtk-layer-shell).
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+
+HOME = os.path.expanduser("~")
+XDG_CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+CONFIG = os.path.join(HOME, ".config", "tuxcraft")   # where every tux- tool keeps it (not XDG_CONFIG_HOME)
+STATE = os.path.join(CONFIG, "state")
+COLORS = os.path.join(CONFIG, "colors.sh")
+POSITIONS = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"),
+                         "tuxcraft", "desktop-icons.json")
+CACHE = os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache")
+TRASH_FILES = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share"), "Trash", "files")
+APP_ID = "io.github.tuxcraft.Desktop"
+
+DEFAULTS = dict(DESKTOP_ICONS="on", DESKTOP_DIR="", DESKTOP_ICON_SIZE="48", DESKTOP_SPACING_X="16",
+                DESKTOP_SPACING_Y="8", DESKTOP_LABEL_LINES="2", DESKTOP_TEXT_SIZE="0", DESKTOP_SORT="name",
+                DESKTOP_AUTO_ARRANGE="off", DESKTOP_CLICK="double", DESKTOP_HIDDEN="off",
+                DESKTOP_TRASH_ICON="on", DESKTOP_HOME_ICON="off")
+SPECIAL_TRASH, SPECIAL_HOME = "::trash", "::home"
+TRUSTED_APP_DIRS = ("/usr/share/applications/", "/usr/local/share/applications/",
+                    os.path.join(HOME, ".local/share/applications/"), "/var/lib/flatpak/exports/share/applications/",
+                    os.path.join(HOME, ".local/share/flatpak/exports/share/applications/"))
+
+
+# --- settings (no GUI needed) -----------------------------------------------------------------
+
+def state_read():
+    out = {}
+    try:
+        with open(STATE) as f:
+            for line in f:
+                k, eq, v = line.strip().partition("=")
+                if eq and re.fullmatch(r"[A-Z_][A-Z0-9_]*", k):
+                    out[k] = v.split(" #")[0].strip().strip("\"'")
+    except OSError:
+        pass
+    return out
+
+
+def state_set(key, value):
+    """KEY="value" in ~/.config/tuxcraft/state (replaced in place, or added): as tux-settings does."""
+    os.makedirs(CONFIG, exist_ok=True)
+    try:
+        with open(STATE) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = []
+    line = f'{key}="{value}"'
+    for i, l in enumerate(lines):
+        if l.split("=", 1)[0].strip() == key:
+            lines[i] = line
+            break
+    else:
+        lines.append(line)
+    tmp = STATE + ".tux-desktop"
+    with open(tmp, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(tmp, STATE)
+
+
+def is_on(v):
+    return str(v).lower() not in ("0", "off", "no", "false", "")
+
+
+def as_int(v, default, lo, hi):
+    try:
+        return max(lo, min(hi, int(float(v))))
+    except (TypeError, ValueError):
+        return default
+
+
+def xdg_desktop():
+    try:
+        with open(os.path.join(XDG_CONFIG, "user-dirs.dirs")) as f:
+            for line in f:
+                m = re.match(r'\s*XDG_DESKTOP_DIR="(.*)"', line)
+                if m:
+                    p = m.group(1).replace("$HOME", HOME)
+                    if os.path.abspath(p) != HOME:      # = $HOME means "no desktop folder"
+                        return p
+    except OSError:
+        pass
+    return os.path.join(HOME, "Desktop")
+
+
+class Config:
+    def __init__(self, st=None):
+        st = {**DEFAULTS, **{k: v for k, v in (st if st is not None else state_read()).items() if k in DEFAULTS}}
+        self.raw = st
+        self.enabled = is_on(st["DESKTOP_ICONS"])
+        d = os.path.expanduser(st["DESKTOP_DIR"].replace("$HOME", HOME)) if st["DESKTOP_DIR"] else xdg_desktop()
+        self.dir = os.path.abspath(d)
+        self.icon = as_int(st["DESKTOP_ICON_SIZE"], 48, 16, 256)
+        self.sx = as_int(st["DESKTOP_SPACING_X"], 16, 0, 200)
+        self.sy = as_int(st["DESKTOP_SPACING_Y"], 8, 0, 200)
+        self.lines = as_int(st["DESKTOP_LABEL_LINES"], 2, 1, 6)
+        self.text = as_int(st["DESKTOP_TEXT_SIZE"], 0, 0, 48)
+        self.sort = st["DESKTOP_SORT"] if st["DESKTOP_SORT"] in ("name", "type", "size", "date") else "name"
+        self.auto = is_on(st["DESKTOP_AUTO_ARRANGE"])
+        self.single = st["DESKTOP_CLICK"] == "single"
+        self.hidden = is_on(st["DESKTOP_HIDDEN"])
+        self.trash = is_on(st["DESKTOP_TRASH_ICON"])
+        self.home = is_on(st["DESKTOP_HOME_ICON"])
+
+    def __eq__(self, o):
+        return isinstance(o, Config) and self.raw == o.raw
+
+
+def palette():
+    c = dict(bg="#1e1e2e", fg="#cdd6f4", accent="#89b4fa", accent_fg="#1e1e2e")
+    try:
+        with open(COLORS) as f:
+            c.update(re.findall(r"(\w+)=(#[0-9a-fA-F]{6})", f.read()))
+    except OSError:
+        pass
+    return c
+
+
+def rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def unique_name(folder, name):
+    """name, or "name (2).ext", "name (3).ext" … whichever is free in folder."""
+    if not os.path.lexists(os.path.join(folder, name)):
+        return name
+    stem, ext = os.path.splitext(name)
+    if os.path.isdir(os.path.join(folder, name)) or not stem:
+        stem, ext = name, ""
+    m = re.fullmatch(r"(.*) \((\d+)\)", stem)
+    base, n = (m.group(1), int(m.group(2)) + 1) if m else (stem, 2)
+    while os.path.lexists(os.path.join(folder, f"{base} ({n}){ext}")):
+        n += 1
+    return f"{base} ({n}){ext}"
+
+
+def notify(title, body="", urgent=False):
+    if shutil.which("notify-send") and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        subprocess.run(["notify-send", "-a", "Desktop", "-i", "user-desktop",
+                        *(["-u", "critical"] if urgent else []), title, body], check=False)
+    else:
+        print(f"{title}: {body}" if body else title, file=sys.stderr)
+
+
+def spawn(cmd, cwd=None):
+    """Start a program on its own (it outlives us, and leaves no zombie behind)."""
+    try:
+        subprocess.Popen(["setsid", "-f", *cmd], cwd=cwd, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).wait()
+    except OSError as e:
+        notify("Desktop", f"Could not start {cmd[0]}: {e}", urgent=True)
+
+
+def settings_cmd(page):
+    term = shutil.which("tux-term")
+    return [term, "--class", "tux-float-big", "-e", "tux-settings", page] if term else ["tux-settings", page]
+
+
+# --- command line jobs that need no window ---------------------------------------------------------
+
+def cmd_send(paths):
+    cfg = Config()
+    d = cfg.dir
+    try:
+        os.makedirs(d, exist_ok=True)
+    except OSError as e:
+        notify("Send to Desktop", f"Cannot use {d}: {e.strerror}", urgent=True)
+        return 1
+    have = {}
+    for n in os.listdir(d):
+        p = os.path.join(d, n)
+        if os.path.islink(p):
+            have[os.path.realpath(p)] = n
+    made, already = [], []
+    for p in paths:
+        p = os.path.abspath(p.rstrip("/") or "/")
+        if not os.path.lexists(p):
+            continue
+        if os.path.dirname(p) == d or os.path.realpath(p) in have:
+            already.append(os.path.basename(p))
+            continue
+        name = unique_name(d, os.path.basename(p) or "Root")
+        try:
+            os.symlink(p, os.path.join(d, name))
+        except OSError as e:
+            notify("Send to Desktop", f"{os.path.basename(p)}: {e.strerror}", urgent=True)
+            continue
+        have[os.path.realpath(p)] = name
+        made.append(name)
+    where = d.replace(HOME, "~", 1) if d.startswith(HOME) else d
+    if made:
+        body = ", ".join(made[:4]) + (f" and {len(made) - 4} more" if len(made) > 4 else "")
+        if not cfg.enabled:
+            body += f"\nDesktop icons are off: the shortcuts are in {where} (Settings → Desktop icons)."
+        notify("Sent to Desktop", body)
+    elif already:
+        notify("Send to Desktop", "Already on the desktop: " + ", ".join(already[:4]))
+    return 0 if made or already else 1
+
+
+def cmd_pick_folder():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+    if not Gtk.init_check(sys.argv)[0]:
+        return 1
+    dlg = Gtk.FileChooserDialog(title="Choose the desktop folder", action=Gtk.FileChooserAction.SELECT_FOLDER)
+    dlg.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Use this folder", Gtk.ResponseType.OK)
+    dlg.set_default_response(Gtk.ResponseType.OK)
+    dlg.set_create_folders(True)
+    cur = Config().dir
+    dlg.set_current_folder(cur if os.path.isdir(cur) else HOME)
+    dlg.set_keep_above(True)
+    ok = dlg.run() == Gtk.ResponseType.OK
+    path = dlg.get_filename() if ok else None
+    dlg.destroy()
+    if path:
+        print(path)
+        return 0
+    return 1
+
+
+# --- the desktop -----------------------------------------------------------------------------------
+
+def gui_main(argv):
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("PangoCairo", "1.0")
+    from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
+    try:
+        gi.require_version("GioUnix", "2.0")
+        from gi.repository import GioUnix
+        DesktopAppInfo = GioUnix.DesktopAppInfo
+    except (ValueError, ImportError):
+        DesktopAppInfo = Gio.DesktopAppInfo
+    try:
+        gi.require_version("GtkLayerShell", "0.1")
+        from gi.repository import GtkLayerShell
+    except (ValueError, ImportError):
+        GtkLayerShell = None
+
+    GLib.set_prgname("tux-desktop")
+    A = Gdk.DragAction
+    MARGIN = 10
+    GNOME_FILES = Gdk.Atom.intern("x-special/gnome-copied-files", False)
+
+    def wayland():
+        return "Wayland" in type(Gdk.Display.get_default()).__name__
+
+    class Item:
+        def __init__(self, name, path, label, gicon, is_dir=False, is_link=False, mime="", mtime=0, size=0,
+                     special=None, app=None, broken=False):
+            self.name, self.path, self.label, self.gicon = name, path, label, gicon
+            self.is_dir, self.is_link, self.mime, self.mtime, self.size = is_dir, is_link, mime, mtime, size
+            self.special, self.app, self.broken = special, app, broken
+
+        @property
+        def uri(self):
+            return Gio.File.new_for_path(self.path).get_uri()
+
+        @property
+        def droppable(self):
+            """Things dropped on it go into it."""
+            return self.is_dir or self.special == SPECIAL_TRASH
+
+    class Desktop(Gtk.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+            self.win = None
+            self.cfg = Config()
+            self.items, self.cells, self.at = [], {}, {}
+            self.sel, self.cut = set(), set()
+            self.hover = self.drop_target = None
+            self.press = None            # (x, y, item name or None, button, state) of a button-1 press
+            self.band = None             # rubber band: (x0, y0, x1, y1, selection before)
+            self.drag_names = []
+            self.drop_at = None
+            self.cache = {}              # icon surfaces
+            self.pos_all = self.load_positions()
+            self.reserved = {}           # name -> cell, for files on their way in
+            self.rename_next = None
+            self.thumb_asked = set()
+            self.mon = self.cfg_mon = self.trash_mon = None
+            self.timers = {}
+            self.colors = palette()
+            self.wallpaper = None        # (path, w, h, pixbuf), only drawn without a compositor
+            self.tumbler = None
+            self.tumbler_mimes = set()
+            self.settled = False
+
+        # ---- plumbing
+        def do_command_line(self, cl):
+            args = cl.get_arguments()[1:]
+            cmd = args[0] if args else "start"
+            if cmd == "start":
+                if not self.win:
+                    if not self.cfg.enabled:
+                        return 0
+                    self.build()
+                    self.hold()
+            elif cmd == "reload":
+                if self.win:
+                    self.reload_config(force=True)
+            elif cmd == "arrange":
+                if self.win:
+                    self.arrange()
+            elif cmd == "quit":
+                if self.win:
+                    self.release()
+                self.quit()
+            else:
+                cl.printerr(f"tux-desktop: unknown command '{cmd}'\n")
+                return 2
+            return 0
+
+        def later(self, key, ms, fn):
+            """Run fn once after ms, however often this is asked meanwhile."""
+            if key in self.timers:
+                GLib.source_remove(self.timers[key])
+
+            def run():
+                self.timers.pop(key, None)
+                fn()
+                return False
+            self.timers[key] = GLib.timeout_add(ms, run)
+
+        # ---- window
+        def build(self):
+            w = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+            w.set_application(self)
+            w.set_title("Desktop")
+            w.set_decorated(False)
+            w.set_skip_taskbar_hint(True)
+            w.set_skip_pager_hint(True)
+            w.set_app_paintable(True)
+            vis = w.get_screen().get_rgba_visual()
+            if vis:
+                w.set_visual(vis)
+            self.layer = bool(wayland() and GtkLayerShell and GtkLayerShell.is_supported())
+            if self.layer:
+                L = GtkLayerShell
+                L.init_for_window(w)
+                L.set_namespace(w, "tux-desktop")
+                L.set_layer(w, L.Layer.BOTTOM)
+                for e in (L.Edge.TOP, L.Edge.BOTTOM, L.Edge.LEFT, L.Edge.RIGHT):
+                    L.set_anchor(w, e, True)
+                L.set_exclusive_zone(w, 0)     # stay clear of the bar's space
+                if hasattr(L, "set_keyboard_mode"):
+                    L.set_keyboard_mode(w, L.KeyboardMode.ON_DEMAND)
+                else:
+                    L.set_keyboard_interactivity(w, True)
+                mon = self.monitor()
+                if mon:
+                    L.set_monitor(w, mon)
+            else:
+                if wayland():
+                    print("tux-desktop: no gtk-layer-shell, the icons are an ordinary window", file=sys.stderr)
+                w.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+                w.set_keep_below(True)
+                w.stick()
+                self.place_window(w)
+                w.get_screen().connect("monitors-changed", lambda *_: self.place_window(self.win))
+            w.get_screen().connect("composited-changed", lambda *_: self.area.queue_draw())
+
+            area = Gtk.DrawingArea()
+            area.set_can_focus(True)
+            area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
+                            Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK |
+                            Gdk.EventMask.KEY_PRESS_MASK)
+            area.connect("draw", self.on_draw)
+            area.connect("size-allocate", lambda *_: self.later("layout", 30, self.layout))
+            area.connect("button-press-event", self.on_press)
+            area.connect("button-release-event", self.on_release)
+            area.connect("motion-notify-event", self.on_motion)
+            area.connect("leave-notify-event", lambda *_: self.set_hover(None))
+            area.connect("key-press-event", self.on_key)
+            area.set_has_tooltip(True)
+            area.connect("query-tooltip", self.on_tooltip)
+            # drag out
+            area.connect("drag-begin", self.on_drag_begin)
+            area.connect("drag-data-get", self.on_drag_get)
+            area.connect("drag-end", self.on_drag_end)
+            # drop in
+            area.drag_dest_set(Gtk.DestDefaults(0), [], A.COPY | A.MOVE | A.LINK | A.ASK)
+            tl = Gtk.TargetList.new([])
+            tl.add_uri_targets(0)
+            area.drag_dest_set_target_list(tl)
+            area.connect("drag-motion", self.on_drag_motion)
+            area.connect("drag-leave", lambda *_: self.set_drop_target(None))
+            area.connect("drag-drop", self.on_drag_drop)
+            area.connect("drag-data-received", self.on_drag_data)
+            w.add(area)
+            self.area, self.win = area, w
+
+            Gtk.IconTheme.get_default().connect("changed", lambda *_: self.refresh_icons())
+            Gtk.Settings.get_default().connect("notify::gtk-font-name", lambda *_: self.layout())
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).connect("owner-change", self.on_clipboard_change)
+            self.cfg_mon = Gio.File.new_for_path(CONFIG).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            self.cfg_mon.connect("changed", self.on_config_changed)
+            os.makedirs(os.path.dirname(TRASH_FILES), exist_ok=True)
+            self.trash_mon = Gio.File.new_for_path(TRASH_FILES).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            self.trash_mon.connect("changed", lambda *_: self.later("trash", 300, self.update_trash))
+            self.setup_tumbler()
+            self.watch_dir()
+            self.rescan()
+            w.connect("map-event", lambda *_: self.later("layout", 30, self.layout))
+            w.show_all()
+
+        def monitor(self):
+            d = Gdk.Display.get_default()
+            return d.get_primary_monitor() or d.get_monitor(0)
+
+        def place_window(self, w):
+            mon = self.monitor()
+            if not mon or not w:
+                return
+            g = mon.get_geometry()
+            w.move(g.x, g.y)
+            w.resize(g.width, g.height)
+            w.set_default_size(g.width, g.height)
+
+        # ---- settings and folder
+        def on_config_changed(self, _m, f, _o, ev):
+            if f.get_basename() in ("state", "colors.sh") and ev in (
+                    Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED,
+                    Gio.FileMonitorEvent.MOVED_IN, Gio.FileMonitorEvent.RENAMED, Gio.FileMonitorEvent.CHANGED):
+                self.later("config", 250, self.reload_config)
+
+        def reload_config(self, force=False):
+            self.colors = palette()
+            new = Config()
+            if not new.enabled:
+                self.release()
+                self.quit()
+                return
+            old, self.cfg = self.cfg, new
+            if new.dir != old.dir or new.hidden != old.hidden or new.trash != old.trash or new.home != old.home or force:
+                self.sel.clear()
+                self.watch_dir()
+                self.rescan()
+            else:
+                if new.icon != old.icon:
+                    self.cache.clear()
+                self.layout()
+
+        def watch_dir(self):
+            if self.mon:
+                self.mon.cancel()
+            try:
+                os.makedirs(self.cfg.dir, exist_ok=True)
+            except OSError as e:
+                notify("Desktop", f"Cannot use {self.cfg.dir}: {e.strerror}", urgent=True)
+            self.mon = Gio.File.new_for_path(self.cfg.dir).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+            self.mon.connect("changed", self.on_dir_changed)
+
+        def on_dir_changed(self, _m, f, other, ev):
+            E = Gio.FileMonitorEvent
+            if ev == E.RENAMED and other:      # keep a renamed icon where it was
+                pos = self.positions()
+                old, new = f.get_basename(), other.get_basename()
+                if old in pos:
+                    pos[new] = pos.pop(old)
+                    if old in self.sel:
+                        self.sel.discard(old)
+                        self.sel.add(new)
+            if ev in (E.CHANGED,):
+                self.later("rescan", 800, self.rescan)
+            else:
+                self.later("rescan", 120, self.rescan)
+
+        def rescan(self):
+            cfg = self.cfg
+            items = []
+            if cfg.home:
+                items.append(Item(SPECIAL_HOME, HOME, "Home", Gio.ThemedIcon.new("user-home"), is_dir=True,
+                                  special=SPECIAL_HOME))
+            if cfg.trash:
+                items.append(Item(SPECIAL_TRASH, TRASH_FILES, "Trash", self.trash_icon(), special=SPECIAL_TRASH))
+            attrs = ("standard::name,standard::display-name,standard::type,standard::is-hidden,standard::is-backup,"
+                     "standard::is-symlink,standard::symlink-target,standard::content-type,standard::icon,"
+                     "standard::size,time::modified")
+            try:
+                en = Gio.File.new_for_path(cfg.dir).enumerate_children(attrs, Gio.FileQueryInfoFlags.NONE, None)
+            except GLib.Error as e:
+                en = None
+                print(f"tux-desktop: {cfg.dir}: {e.message}", file=sys.stderr)
+            while en:
+                try:
+                    info = en.next_file(None)
+                except GLib.Error:
+                    continue
+                if info is None:
+                    break
+                name = info.get_name()
+                if not cfg.hidden and (info.get_is_hidden() or info.get_is_backup()):
+                    continue
+                path = os.path.join(cfg.dir, name)
+                ftype = info.get_file_type()
+                broken = info.get_is_symlink() and not os.path.exists(path)
+                it = Item(name, path, info.get_display_name(), info.get_icon(),
+                          is_dir=ftype == Gio.FileType.DIRECTORY, is_link=info.get_is_symlink(),
+                          mime=info.get_content_type() or "", mtime=info.get_attribute_uint64("time::modified"),
+                          size=info.get_size(), broken=broken)
+                if name.endswith(".desktop") and not it.is_dir:
+                    try:
+                        app = DesktopAppInfo.new_from_filename(path)
+                    except (TypeError, GLib.Error):
+                        app = None
+                    if app:
+                        it.app, it.label = app, app.get_name() or it.label
+                        it.gicon = app.get_icon() or it.gicon
+                    else:       # e.g. its TryExec program is missing: still show its name and icon
+                        kf = GLib.KeyFile()
+                        try:
+                            kf.load_from_file(path, GLib.KeyFileFlags.NONE)
+                            it.label = kf.get_locale_string("Desktop Entry", "Name", None) or it.label
+                            icon = kf.get_string("Desktop Entry", "Icon")
+                            it.gicon = (Gio.FileIcon.new(Gio.File.new_for_path(icon)) if icon.startswith("/")
+                                        else Gio.ThemedIcon.new(icon))
+                        except GLib.Error:
+                            pass
+                if broken:
+                    it.gicon = Gio.ThemedIcon.new_from_names(["emblem-unreadable", "image-missing"])
+                items.append(it)
+            self.items = items
+            names = {i.name for i in items}
+            self.sel &= names
+            self.cut &= names
+            self.ask_thumbnails()
+            self.layout()
+            if self.rename_next and self.rename_next in names:
+                n, self.rename_next = self.rename_next, None
+                self.sel = {n}
+                GLib.idle_add(lambda: self.rename(n) and False)
+
+        def trash_icon(self):
+            try:
+                full = any(True for _ in os.scandir(TRASH_FILES))
+            except OSError:
+                full = False
+            return Gio.ThemedIcon.new("user-trash-full" if full else "user-trash")
+
+        def update_trash(self):
+            for it in self.items:
+                if it.special == SPECIAL_TRASH:
+                    icon = self.trash_icon()
+                    if icon.get_names() != it.gicon.get_names():
+                        it.gicon = icon
+                        self.area.queue_draw()
+
+        def refresh_icons(self):
+            self.cache.clear()
+            self.area.queue_draw()
+
+        # ---- where the icons go
+        def load_positions(self):
+            try:
+                with open(POSITIONS) as f:
+                    d = json.load(f)
+                return d if isinstance(d, dict) else {}
+            except (OSError, ValueError):
+                return {}
+
+        def positions(self):
+            return self.pos_all.setdefault(self.cfg.dir, {})
+
+        def save_positions(self):
+            def write():
+                os.makedirs(os.path.dirname(POSITIONS), exist_ok=True)
+                tmp = POSITIONS + ".tmp"
+                with open(tmp, "w") as f:
+                    json.dump(self.pos_all, f, indent=0)
+                os.replace(tmp, POSITIONS)
+            self.later("save", 500, write)
+
+        def metrics(self):
+            cfg = self.cfg
+            fd = self.font()
+            ctx = self.area.get_pango_context()
+            fm = ctx.get_metrics(fd, None)
+            line = (fm.get_ascent() + fm.get_descent()) // Pango.SCALE + 1
+            lw = max(cfg.icon + 28, int(cfg.icon * 1.5), 76)
+            cw = lw + cfg.sx
+            ch = cfg.icon + 10 + cfg.lines * line + 8 + cfg.sy
+            a = self.area.get_allocation()
+            cols = max(1, (a.width - 2 * MARGIN + cfg.sx) // cw)
+            rows = max(1, (a.height - 2 * MARGIN + cfg.sy) // ch)
+            return dict(lw=lw, cw=cw, ch=ch, cols=cols, rows=rows, line=line, fd=fd)
+
+        def font(self):
+            name = Gtk.Settings.get_default().props.gtk_font_name or "Sans 10"
+            fd = Pango.FontDescription.from_string(name)
+            if self.cfg.text:
+                fd.set_size(self.cfg.text * Pango.SCALE)
+            return fd
+
+        def sort_key(self):
+            s = self.cfg.sort
+
+            def natural(t):
+                return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", t.casefold())]
+
+            def key(it):
+                first = (0 if it.special == SPECIAL_HOME else 1 if it.special == SPECIAL_TRASH else 2, not it.is_dir)
+                if s == "type":
+                    return first + (it.mime, natural(it.label))
+                if s == "size":
+                    return first + (-it.size, natural(it.label))
+                if s == "date":
+                    return first + (-it.mtime, natural(it.label))
+                return first + (natural(it.label),)
+            return key
+
+        def layout(self):
+            a = self.area.get_allocation() if self.win else None
+            if not a or not self.win.get_mapped() or a.width < 200 or a.height < 200:
+                return          # not on screen yet: a layout now would remember the wrong grid
+            if not self.settled:
+                self.later("settle", 1200, self.settle)
+            m = self.m = self.metrics()
+            cols, rows = m["cols"], m["rows"]
+            order = sorted(self.items, key=self.sort_key())
+            pos = self.positions()
+            cells, at = {}, {}
+
+            def free_cells():
+                i = 0
+                while True:
+                    c, r = divmod(i, rows)
+                    if (c, r) not in at:
+                        yield (c, r)
+                    i += 1
+
+            if self.cfg.auto:
+                for it, cell in zip(order, free_cells()):
+                    cells[it.name], at[cell] = cell, it
+            else:
+                rest = []
+                for it in order:
+                    p = self.reserved.get(it.name) or pos.get(it.name)
+                    p = tuple(p) if p else None
+                    if p and 0 <= p[0] < cols and 0 <= p[1] < rows and p not in at:
+                        cells[it.name], at[p] = p, it
+                    else:
+                        rest.append(it)
+                gen = free_cells()
+                for it in rest:
+                    cell = next(gen)
+                    cells[it.name], at[cell] = cell, it
+                for it in order:
+                    self.reserved.pop(it.name, None)
+                if self.settled:
+                    changed = False
+                    for it in order:
+                        if list(cells[it.name]) != pos.get(it.name):
+                            pos[it.name] = list(cells[it.name])
+                            changed = True
+                    for n in [n for n in pos if n not in cells and n not in self.reserved]:
+                        del pos[n]
+                        changed = True
+                    if changed:
+                        self.save_positions()
+            self.cells, self.at = cells, at
+            self.area.queue_draw()
+
+        def settle(self):
+            """The window has its final size: from now on, where icons sit is remembered."""
+            self.settled = True
+            self.layout()
+
+        def arrange(self):
+            """Line the icons up in sort order (Sort by …, Align icons)."""
+            self.positions().clear()
+            self.layout()
+
+        def cell_rect(self, cell):
+            m = self.m
+            return (MARGIN + cell[0] * m["cw"], MARGIN + cell[1] * m["ch"], m["lw"], m["ch"] - self.cfg.sy)
+
+        def cell_at(self, x, y, clamp=True):
+            m = self.m
+            c, r = int((x - MARGIN) // m["cw"]), int((y - MARGIN) // m["ch"])
+            if clamp:
+                c, r = max(0, min(m["cols"] - 1, c)), max(0, min(m["rows"] - 1, r))
+            return c, r
+
+        def item_at(self, x, y):
+            if not self.at:
+                return None
+            c, r = self.cell_at(x, y, clamp=False)
+            it = self.at.get((c, r))
+            if it:
+                rx, ry, rw, rh = self.cell_rect((c, r))
+                if rx <= x < rx + rw and ry <= y < ry + rh:
+                    return it
+            return None
+
+        def by_name(self, name):
+            return next((i for i in self.items if i.name == name), None)
+
+        def selected(self):
+            return [i for i in self.items if i.name in self.sel]
+
+        # ---- drawing
+        def icon_pixbuf(self, it, size):
+            scale = self.area.get_scale_factor()
+            key = (it.name, it.mtime, size, scale, str(it.gicon))
+            if key in self.cache:
+                return self.cache[key]
+            pb = self.thumbnail(it, size * scale)
+            if pb is None:
+                theme = Gtk.IconTheme.get_default()
+                info = None
+                if it.gicon:
+                    info = theme.lookup_by_gicon_for_scale(it.gicon, size, scale, Gtk.IconLookupFlags.FORCE_SIZE)
+                if info is None:
+                    info = theme.lookup_icon_for_scale("text-x-generic", size, scale, Gtk.IconLookupFlags.FORCE_SIZE)
+                try:
+                    pb = info.load_icon() if info else None
+                except GLib.Error:
+                    pb = None
+            surf = Gdk.cairo_surface_create_from_pixbuf(pb, scale, self.win.get_window()) if pb else None
+            self.cache[key] = (pb, surf)
+            return pb, surf
+
+        def emblem(self, size):
+            key = ("::emblem", size, self.area.get_scale_factor())
+            if key not in self.cache:
+                scale = self.area.get_scale_factor()
+                info = Gtk.IconTheme.get_default().lookup_icon_for_scale(
+                    "emblem-symbolic-link", size, scale, Gtk.IconLookupFlags.FORCE_SIZE)
+                try:
+                    pb = info.load_icon() if info else None
+                except GLib.Error:
+                    pb = None
+                self.cache[key] = Gdk.cairo_surface_create_from_pixbuf(pb, scale, self.win.get_window()) if pb else None
+            return self.cache[key]
+
+        def on_draw(self, _w, cr):
+            import cairo
+            a = self.area.get_allocation()
+            if self.area.get_screen().is_composited():
+                cr.set_operator(cairo.OPERATOR_SOURCE)
+                cr.set_source_rgba(0, 0, 0, 0)
+                cr.paint()
+                cr.set_operator(cairo.OPERATOR_OVER)
+            else:
+                self.paint_wallpaper(cr, a.width, a.height)
+            if not hasattr(self, "m"):
+                return False
+            acc = rgb(self.colors.get("accent", "#89b4fa"))
+            later = []
+            for cell, it in self.at.items():
+                if it.name in self.sel:
+                    later.append((cell, it))
+                else:
+                    self.draw_item(cr, cell, it, acc, False)
+            for cell, it in later:
+                self.draw_item(cr, cell, it, acc, True)
+            if self.band:
+                x0, y0, x1, y1, _ = self.band
+                x, y, w, h = min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0)
+                cr.rectangle(x + .5, y + .5, w, h)
+                cr.set_source_rgba(*acc, 0.22)
+                cr.fill_preserve()
+                cr.set_source_rgba(*acc, 0.9)
+                cr.set_line_width(1)
+                cr.stroke()
+            return False
+
+        def paint_wallpaper(self, cr, w, h):
+            """No compositor: nothing shows through, so paint the wallpaper ourselves."""
+            path = state_read().get("WALLPAPER", "")
+            if not os.path.isfile(path):
+                for cand in (os.path.join(CACHE, "tuxcraft", "wallpaper.png"),):
+                    if os.path.isfile(cand):
+                        path = cand
+            if path and os.path.isfile(path):
+                if not self.wallpaper or self.wallpaper[:3] != (path, w, h):
+                    try:
+                        pb = GdkPixbuf.Pixbuf.new_from_file(path)
+                        s = max(w / pb.get_width(), h / pb.get_height())
+                        sw, shh = max(1, int(pb.get_width() * s)), max(1, int(pb.get_height() * s))
+                        pb = pb.scale_simple(sw, shh, GdkPixbuf.InterpType.BILINEAR)
+                        self.wallpaper = (path, w, h, pb)
+                    except GLib.Error:
+                        self.wallpaper = (path, w, h, None)
+                pb = self.wallpaper[3]
+                if pb:
+                    Gdk.cairo_set_source_pixbuf(cr, pb, (w - pb.get_width()) / 2, (h - pb.get_height()) / 2)
+                    cr.paint()
+                    return
+            cr.set_source_rgb(*rgb(self.colors.get("bg", "#1e1e2e")))
+            cr.paint()
+
+        def rounded(self, cr, x, y, w, h, r):
+            import math
+            cr.new_sub_path()
+            cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+            cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+            cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+            cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+            cr.close_path()
+
+        def label_layout(self, it, full):
+            m = self.m
+            lay = self.area.create_pango_layout(it.label)
+            lay.set_font_description(m["fd"])
+            lay.set_width(m["lw"] * Pango.SCALE - 6 * Pango.SCALE)
+            lay.set_alignment(Pango.Alignment.CENTER)
+            lay.set_wrap(Pango.WrapMode.WORD_CHAR)
+            if hasattr(Pango, "attr_insert_hyphens_new"):
+                attrs = Pango.AttrList()
+                attrs.insert(Pango.attr_insert_hyphens_new(False))
+                lay.set_attributes(attrs)
+            if not full:
+                lay.set_ellipsize(Pango.EllipsizeMode.END)
+                lay.set_height(-self.cfg.lines)
+            return lay
+
+        def draw_item(self, cr, cell, it, acc, selected):
+            m, s = self.m, self.cfg.icon
+            x, y, w, h = self.cell_rect(cell)
+            lay = self.label_layout(it, selected)
+            _ink, logical = lay.get_pixel_extents()
+            lab_h = logical.height
+            box_h = min(h, s + 10 + lab_h + 6) if not selected else s + 10 + lab_h + 6
+            dropping = self.drop_target == it.name
+            if selected or dropping or self.hover == it.name:
+                self.rounded(cr, x + .5, y + .5, w - 1, box_h - 1, 6)
+                if dropping:
+                    cr.set_source_rgba(*acc, 0.55)
+                    cr.fill()
+                elif selected:
+                    cr.set_source_rgba(*acc, 0.38)
+                    cr.fill_preserve()
+                    cr.set_source_rgba(*acc, 0.75)
+                    cr.set_line_width(1)
+                    cr.stroke()
+                else:
+                    cr.set_source_rgba(1, 1, 1, 0.13)
+                    cr.fill()
+            pb, surf = self.icon_pixbuf(it, s)
+            alpha = 0.5 if it.name in self.cut else 1
+            if surf:
+                scale = self.area.get_scale_factor()
+                iw, ih = pb.get_width() / scale, pb.get_height() / scale
+                ix, iy = x + (w - iw) / 2, y + 6 + (s - ih) / 2
+                cr.set_source_surface(surf, ix, iy)
+                cr.paint_with_alpha(alpha)
+                if it.is_link and not it.app:
+                    es = max(12, s * 3 // 8)
+                    em = self.emblem(es)
+                    if em:
+                        cr.set_source_surface(em, x + (w - s) / 2, y + 6 + s - es)
+                        cr.paint_with_alpha(alpha)
+            ty = y + 6 + s + 4
+            tx = x + 3
+            cr.move_to(tx + 1, ty + 1)
+            cr.set_source_rgba(0, 0, 0, 0.85 * alpha)
+            PangoCairo.show_layout(cr, lay)
+            cr.move_to(tx, ty)
+            cr.set_source_rgba(1, 1, 1, alpha)
+            PangoCairo.show_layout(cr, lay)
+
+        def set_hover(self, name):
+            if self.hover != name:
+                self.hover = name
+                self.area.queue_draw()
+            return False
+
+        def set_drop_target(self, name):
+            if self.drop_target != name:
+                self.drop_target = name
+                self.area.queue_draw()
+
+        # ---- thumbnails (tumbler, the same cache Thunar uses)
+        def setup_tumbler(self):
+            try:
+                self.tumbler = Gio.DBusProxy.new_for_bus_sync(
+                    Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None, "org.freedesktop.thumbnails.Thumbnailer1",
+                    "/org/freedesktop/thumbnails/Thumbnailer1", "org.freedesktop.thumbnails.Thumbnailer1", None)
+                _schemes, mimes = self.tumbler.call_sync("GetSupported", None, Gio.DBusCallFlags.NONE, 3000, None).unpack()
+                self.tumbler_mimes = set(mimes)
+                self.tumbler.connect("g-signal", self.on_tumbler)
+            except GLib.Error:
+                self.tumbler = None
+
+        def on_tumbler(self, _p, _sender, signal, params):
+            if signal == "Ready":
+                self.cache.clear()
+                self.area.queue_draw()
+
+        def thumb_flavors(self, px):
+            return ("normal", "large") if px <= 128 else ("large", "x-large", "normal")
+
+        def thumbnail(self, it, px):
+            if it.special or it.is_dir or not it.mime or it.broken:
+                return None
+            if not (it.mime.startswith(("image/", "video/")) or it.mime in self.tumbler_mimes):
+                return None
+            uri = Gio.File.new_for_path(os.path.realpath(it.path)).get_uri()
+            h = hashlib.md5(uri.encode()).hexdigest() + ".png"
+            for flavor in self.thumb_flavors(px):
+                p = os.path.join(CACHE, "thumbnails", flavor, h)
+                if not os.path.isfile(p):
+                    continue
+                try:
+                    pb = GdkPixbuf.Pixbuf.new_from_file(p)
+                except GLib.Error:
+                    continue
+                mt = pb.get_option("tEXt::Thumb::MTime")
+                try:
+                    real_mt = int(os.stat(os.path.realpath(it.path)).st_mtime)
+                except OSError:
+                    real_mt = None
+                if mt and real_mt is not None and int(float(mt)) != real_mt:
+                    continue
+                w, hh = pb.get_width(), pb.get_height()
+                k = min(px / w, px / hh)
+                return pb.scale_simple(max(1, int(w * k)), max(1, int(hh * k)), GdkPixbuf.InterpType.BILINEAR)
+            return None
+
+        def ask_thumbnails(self):
+            if not self.tumbler:
+                return
+            want = []
+            px = self.cfg.icon * (self.area.get_scale_factor() if self.area else 1)
+            flavor = self.thumb_flavors(px)[0]
+            fail = os.path.join(CACHE, "thumbnails", "fail")
+            fails = os.listdir(fail) if os.path.isdir(fail) else []
+            for it in self.items:
+                if it.special or it.is_dir or it.broken or it.mime not in self.tumbler_mimes:
+                    continue
+                key = (it.path, it.mtime, flavor)
+                if key in self.thumb_asked:
+                    continue
+                uri = Gio.File.new_for_path(os.path.realpath(it.path)).get_uri()
+                h = hashlib.md5(uri.encode()).hexdigest() + ".png"
+                if os.path.isfile(os.path.join(CACHE, "thumbnails", flavor, h)):
+                    continue
+                if any(os.path.isfile(os.path.join(fail, d, h)) for d in fails):
+                    continue     # a thumbnailer already gave up on it
+                self.thumb_asked.add(key)
+                want.append((uri, it.mime))
+            if want:
+                self.tumbler.call("Queue", GLib.Variant("(asasssu)", ([u for u, _ in want], [m for _, m in want],
+                                                                      flavor, "background", 0)),
+                                  Gio.DBusCallFlags.NONE, -1, None, None, None)
+
+        # ---- mouse
+        def focus_window(self, time):
+            if not self.layer and not self.win.is_active():
+                self.win.get_window().focus(time)
+            self.area.grab_focus()
+
+        def on_press(self, _w, ev):
+            self.focus_window(ev.time)
+            it = self.item_at(ev.x, ev.y)
+            ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
+            shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
+            if ev.type == Gdk.EventType.DOUBLE_BUTTON_PRESS:
+                if ev.button == 1 and it and not self.cfg.single:
+                    self.open_items(self.selected() or [it], ev.time)
+                return True
+            if ev.type != Gdk.EventType.BUTTON_PRESS:
+                return True
+            if ev.button == 3:
+                if it:
+                    if it.name not in self.sel:
+                        self.sel = {it.name}
+                    self.item_menu(ev)
+                else:
+                    if not ctrl:
+                        self.sel.clear()
+                    self.desktop_menu(ev)
+                self.area.queue_draw()
+                return True
+            if ev.button == 2 and it:
+                self.open_items([it], ev.time)
+                return True
+            if ev.button != 1:
+                return False
+            if it:
+                if ctrl:
+                    self.sel ^= {it.name}
+                elif shift and self.sel:
+                    self.sel |= self.range_to(it)
+                elif it.name not in self.sel:
+                    self.sel = {it.name}
+                self.press = (ev.x, ev.y, it.name, ctrl or shift)
+            else:
+                before = set(self.sel) if ctrl else set()
+                self.sel = set(before)
+                self.band = (ev.x, ev.y, ev.x, ev.y, before)
+                self.press = (ev.x, ev.y, None, ctrl)
+            self.area.queue_draw()
+            return True
+
+        def range_to(self, it):
+            """Shift+click: everything between the last selected icon and this one, column by column."""
+            rows = self.m["rows"]
+            idx = {n: c[0] * rows + c[1] for n, c in self.cells.items()}
+            anchor = max(self.sel, key=lambda n: idx.get(n, -1))
+            a, b = sorted((idx.get(anchor, 0), idx[it.name]))
+            return {n for n, i in idx.items() if a <= i <= b}
+
+        def on_release(self, _w, ev):
+            if ev.button != 1:
+                return False
+            p, self.press = self.press, None
+            if self.band:
+                self.band = None
+                self.area.queue_draw()
+                return True
+            if p and p[2]:
+                it = self.by_name(p[2])
+                moved = abs(ev.x - p[0]) + abs(ev.y - p[1]) > 4
+                if it and not moved and not p[3]:
+                    if self.cfg.single:
+                        self.open_items([it], ev.time)
+                    else:
+                        self.sel = {it.name}
+                    self.area.queue_draw()
+            return True
+
+        def on_motion(self, _w, ev):
+            it = self.item_at(ev.x, ev.y)
+            self.set_hover(it.name if it else None)
+            if self.cfg.single:
+                win = self.area.get_window()
+                win.set_cursor(Gdk.Cursor.new_from_name(win.get_display(), "pointer") if it else None)
+            if not self.press or not ev.state & Gdk.ModifierType.BUTTON1_MASK:
+                return False
+            x0, y0, name, _mod = self.press
+            if self.band:
+                before = self.band[4]
+                self.band = (x0, y0, ev.x, ev.y, before)
+                bx0, bx1 = sorted((x0, ev.x))
+                by0, by1 = sorted((y0, ev.y))
+                hit = set()
+                for n, cell in self.cells.items():
+                    rx, ry, rw, rh = self.cell_rect(cell)
+                    if rx < bx1 and rx + rw > bx0 and ry < by1 and ry + rh > by0:
+                        hit.add(n)
+                self.sel = before ^ hit
+                self.area.queue_draw()
+                return True
+            thr = Gtk.Settings.get_default().props.gtk_dnd_drag_threshold
+            if name and (abs(ev.x - x0) > thr or abs(ev.y - y0) > thr):
+                self.press = None
+                self.drag_names = sorted(self.sel) or [name]
+                self.drag_from = (name, self.cells.get(name))
+                tl = Gtk.TargetList.new([])
+                tl.add_uri_targets(0)
+                self.area.drag_begin_with_coordinates(tl, A.COPY | A.MOVE | A.LINK | A.ASK, 1, ev, int(x0), int(y0))
+            return True
+
+        def on_tooltip(self, _w, x, y, _kb, tip):
+            it = self.item_at(x, y)
+            if not it:
+                return False
+            lines = [it.label]
+            if it.special == SPECIAL_TRASH:
+                try:
+                    n = len(os.listdir(TRASH_FILES))
+                except OSError:
+                    n = 0
+                lines.append(f"{n} item{'s' if n != 1 else ''}" if n else "Empty")
+            elif it.special == SPECIAL_HOME:
+                lines.append(HOME)
+            else:
+                if it.is_link:
+                    tgt = os.readlink(it.path)
+                    lines.append(("Shortcut to " if not it.broken else "Missing: ") + tgt)
+                if it.app and it.app.get_description():
+                    lines.append(it.app.get_description())
+                elif it.mime:
+                    lines.append(Gio.content_type_get_description(it.mime))
+                if not it.is_dir and not it.broken:
+                    lines.append(GLib.format_size(it.size))
+                if it.mtime:
+                    lines.append("Modified " + GLib.DateTime.new_from_unix_local(it.mtime).format("%e %b %Y, %H:%M").strip())
+            tip.set_text("\n".join(lines))
+            rx, ry, rw, rh = self.cell_rect(self.cells[it.name])
+            r = Gdk.Rectangle()
+            r.x, r.y, r.width, r.height = int(rx), int(ry), int(rw), int(rh)
+            tip.set_tip_area(r)
+            return True
+
+        # ---- keys
+        def on_key(self, _w, ev):
+            k = Gdk.keyval_name(ev.keyval) or ""
+            ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
+            shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
+            sel = self.selected()
+            if k in ("Return", "KP_Enter") and sel:
+                self.open_items(sel, ev.time)
+            elif k == "Delete" and sel and shift:
+                files = [i for i in sel if not i.special]
+                if files:
+                    self.delete_paths([i.path for i in files])
+            elif k == "Delete" and sel:
+                self.trash_items(sel)
+            elif k == "F2" and len(sel) == 1:
+                self.rename(sel[0].name)
+            elif k == "F5":
+                self.rescan()
+            elif k == "Escape":
+                self.sel.clear()
+                self.area.queue_draw()
+            elif ctrl and k.lower() == "a":
+                self.sel = {i.name for i in self.items}
+                self.area.queue_draw()
+            elif ctrl and k.lower() == "c" and sel:
+                self.clip(sel, "copy")
+            elif ctrl and k.lower() == "x" and sel:
+                self.clip(sel, "cut")
+            elif ctrl and k.lower() == "v":
+                self.paste(None)
+            elif ctrl and shift and k.lower() == "n":
+                self.new_folder(None)
+            elif k in ("Left", "Right", "Up", "Down"):
+                self.step(k)
+            elif not ctrl and ev.string and ev.string.isprintable() and ev.string.strip():
+                self.type_select(ev.string)
+            else:
+                return False
+            return True
+
+        def step(self, k):
+            dc, dr = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, -1), "Down": (0, 1)}[k]
+            if not self.cells:
+                return
+            cur = next((self.cells[n] for n in sorted(self.sel) if n in self.cells), None)
+            if cur is None:
+                self.sel = {min(self.cells, key=lambda n: self.cells[n])}
+            else:
+                best = None
+                for n, (c, r) in self.cells.items():
+                    ddc, ddr = c - cur[0], r - cur[1]
+                    along = ddc * dc + ddr * dr
+                    if along <= 0:
+                        continue
+                    side = abs(ddc * dr) + abs(ddr * dc)
+                    score = along + 3 * side
+                    if best is None or score < best[0]:
+                        best = (score, n)
+                if best:
+                    self.sel = {best[1]}
+            self.area.queue_draw()
+
+        def type_select(self, ch):
+            order = sorted(self.items, key=lambda i: self.cells.get(i.name, (0, 0)))
+            cur = next((i for i, it in enumerate(order) if it.name in self.sel), -1)
+            for it in order[cur + 1:] + order[:cur + 1]:
+                if it.label.casefold().startswith(ch.casefold()):
+                    self.sel = {it.name}
+                    self.area.queue_draw()
+                    return
+
+        # ---- drag out
+        def on_drag_begin(self, _w, ctx):
+            name = self.drag_from[0] if getattr(self, "drag_from", None) else None
+            it = self.by_name(name) if name else None
+            if it:
+                pb, _surf = self.icon_pixbuf(it, self.cfg.icon)
+                if pb:
+                    scale = self.area.get_scale_factor()
+                    if scale != 1:
+                        pb = pb.scale_simple(pb.get_width() // scale, pb.get_height() // scale,
+                                             GdkPixbuf.InterpType.BILINEAR)
+                    Gtk.drag_set_icon_pixbuf(ctx, pb, pb.get_width() // 2, pb.get_height() // 2)
+
+        def on_drag_get(self, _w, _ctx, data, _info, _time):
+            uris = [i.uri for i in (self.by_name(n) for n in self.drag_names) if i and i.special != SPECIAL_TRASH]
+            data.set_uris(uris)
+
+        def on_drag_end(self, *_):
+            self.drag_names = []
+            self.drag_from = None
+            self.set_drop_target(None)
+
+        # ---- drop in
+        def internal(self, ctx):
+            return Gtk.drag_get_source_widget(ctx) is self.area
+
+        def pick_action(self, ctx):
+            acts, sugg = ctx.get_actions(), ctx.get_suggested_action()
+            if sugg == A.ASK or acts == A.ASK:
+                return A.ASK
+            for one in (A.COPY, A.MOVE, A.LINK):
+                if acts == one:          # Ctrl / Shift / Ctrl+Shift held: that, and only that
+                    return one
+            return A.MOVE if acts & A.MOVE else sugg
+
+        def drop_kind(self, ctx, x, y):
+            """(action, target item or None)"""
+            it = self.item_at(x, y)
+            internal = self.internal(ctx)
+            if it and it.droppable and not (internal and it.name in self.drag_names):
+                if it.special == SPECIAL_TRASH:
+                    return A.MOVE, it
+                return self.pick_action(ctx), it
+            if internal:
+                return (0 if self.cfg.auto else A.MOVE), None
+            return self.pick_action(ctx), None
+
+        def on_drag_motion(self, _w, ctx, x, y, time):
+            self.hover = None          # no pointer motion reaches us during a drag
+            action, it = self.drop_kind(ctx, x, y)
+            self.set_drop_target(it.name if it else None)
+            Gdk.drag_status(ctx, action, time)
+            return True
+
+        def on_drag_drop(self, w, ctx, x, y, time):
+            action, it = self.drop_kind(ctx, x, y)
+            if not action:
+                Gtk.drag_finish(ctx, False, False, time)
+                return True
+            self.drop_at = (x, y, it.name if it else None, action)
+            target = w.drag_dest_find_target(ctx, None)
+            if target is None:
+                Gtk.drag_finish(ctx, False, False, time)
+                return True
+            w.drag_get_data(ctx, target, time)
+            return True
+
+        def on_drag_data(self, _w, ctx, x, y, data, _info, time):
+            self.set_drop_target(None)
+            drop, self.drop_at = self.drop_at, None
+            if not drop:
+                return
+            _x, _y, tname, action = drop
+            paths = []
+            for u in data.get_uris() or []:
+                p = Gio.File.new_for_uri(u).get_path()
+                if p:
+                    paths.append(p)
+            Gtk.drag_finish(ctx, bool(paths), False, time)
+            if not paths:
+                return
+            target = self.by_name(tname) if tname else None
+            if self.internal(ctx) and target is None:
+                self.move_icons(self.drag_names, self.cell_at(x, y))
+                return
+            if target and target.special == SPECIAL_TRASH:
+                self.trash_paths(paths)
+                return
+            dest = target.path if target else self.cfg.dir
+            if target and target.is_link:
+                dest = os.path.realpath(target.path)
+            cell = None if target else self.cell_at(x, y)
+            if action == A.ASK:
+                self.ask_menu(paths, dest, cell)
+            else:
+                op = {A.COPY: "copy", A.LINK: "link"}.get(action, "move")
+                forced = ctx.get_actions() in (A.COPY, A.MOVE, A.LINK)
+                self.transfer(paths, dest, op, cell, implicit=not forced)
+
+        def ask_menu(self, paths, dest, cell):
+            menu = Gtk.Menu()
+            for label, op in (("_Move here", "move"), ("_Copy here", "copy"), ("_Link here", "link")):
+                mi = Gtk.MenuItem.new_with_mnemonic(label)
+                mi.connect("activate", lambda _m, op=op: self.transfer(paths, dest, op, cell))
+                menu.append(mi)
+            menu.append(Gtk.SeparatorMenuItem())
+            menu.append(Gtk.MenuItem.new_with_mnemonic("C_ancel"))
+            menu.show_all()
+            menu.attach_to_widget(self.area, None)
+            menu.popup_at_pointer(None)
+
+        def move_icons(self, names, to):
+            """Icons dragged to another spot: the dragged one lands on `to`, the rest keep their distance."""
+            if self.cfg.auto or not self.drag_from or not self.drag_from[1]:
+                return
+            src = self.drag_from[1]
+            dc, dr = to[0] - src[0], to[1] - src[1]
+            if (dc, dr) == (0, 0):
+                return
+            m, pos = self.m, self.positions()
+            moving = set(names)
+            occupied = {c for n, c in self.cells.items() if n not in moving}
+            plan = sorted(((self.cells[n][0] + dc, self.cells[n][1] + dr), n) for n in names if n in self.cells)
+            for (c, r), n in plan:
+                c, r = max(0, min(m["cols"] - 1, c)), max(0, min(m["rows"] - 1, r))
+                if (c, r) in occupied:
+                    c, r = self.nearest_free((c, r), occupied)
+                occupied.add((c, r))
+                pos[n] = [c, r]
+            self.save_positions()
+            self.layout()
+
+        def nearest_free(self, cell, occupied):
+            m = self.m
+            best = None
+            for c in range(m["cols"]):
+                for r in range(m["rows"]):
+                    if (c, r) not in occupied:
+                        d = (c - cell[0]) ** 2 + (r - cell[1]) ** 2
+                        if best is None or d < best[0]:
+                            best = (d, (c, r))
+            return best[1] if best else cell
+
+        # ---- file jobs
+        def reserve(self, names, cell):
+            """Files on their way to the desktop: hold spots for them from `cell` on."""
+            if cell is None or self.cfg.auto:
+                return
+            rows = self.m["rows"]
+            taken = set(self.cells.values()) | set(self.reserved.values())
+            i = cell[0] * rows + cell[1]          # from the drop spot on, down then right
+            for n in names:
+                while divmod(i, rows) in taken:
+                    i += 1
+                self.reserved[n] = divmod(i, rows)
+                taken.add(divmod(i, rows))
+
+        def transfer(self, paths, dest, op, cell=None, implicit=False):
+            plan, names = [], []
+            for s in paths:
+                s = os.path.abspath(s)
+                if op == "move" and os.path.dirname(s) == os.path.abspath(dest):
+                    continue
+                if os.path.abspath(dest) == s or os.path.abspath(dest).startswith(s + "/"):
+                    notify("Desktop", f"Cannot put {os.path.basename(s)} inside itself", urgent=True)
+                    continue
+                name = unique_name(dest, os.path.basename(s))
+                while name in names:
+                    name = unique_name(dest, name + " ")
+                names.append(name)
+                plan.append((s, name))
+            if not plan:
+                return
+            if os.path.abspath(dest) == self.cfg.dir:
+                self.reserve(names, cell)
+
+            def work():
+                errors = []
+                try:
+                    ddev = os.stat(dest).st_dev
+                except OSError as e:
+                    return [f"{dest}: {e.strerror}"]
+                for s, name in plan:
+                    d = os.path.join(dest, name)
+                    this = op
+                    try:
+                        if this == "move" and implicit and os.lstat(s).st_dev != ddev:
+                            this = "copy"      # another drive: copy, as Windows does
+                        if this == "link":
+                            os.symlink(s, d)
+                        elif this == "move":
+                            try:
+                                os.rename(s, d)
+                            except OSError:
+                                r = subprocess.run(["mv", "-n", "--", s, d], capture_output=True, text=True)
+                                if r.returncode:
+                                    errors.append(r.stderr.strip() or f"Could not move {s}")
+                        else:
+                            r = subprocess.run(["cp", "-a", "--reflink=auto", "-n", "--", s, d],
+                                               capture_output=True, text=True)
+                            if r.returncode:
+                                errors.append(r.stderr.strip() or f"Could not copy {s}")
+                    except OSError as e:
+                        errors.append(f"{os.path.basename(s)}: {e.strerror}")
+                return errors
+            self.in_thread(work, lambda errs: errs and notify("Desktop", "\n".join(errs[:5]), urgent=True))
+
+        def in_thread(self, work, done):
+            def run():
+                try:
+                    r = work()
+                except Exception as e:     # noqa: BLE001
+                    r = [str(e)]
+                GLib.idle_add(lambda: done(r) and False)
+            threading.Thread(target=run, daemon=True).start()
+
+        def trash_paths(self, paths):
+            def work():
+                errs, no_trash = [], []
+                for p in paths:
+                    try:
+                        Gio.File.new_for_path(p).trash(None)
+                    except GLib.Error as e:
+                        if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_SUPPORTED):
+                            no_trash.append(p)
+                        else:
+                            errs.append(f"{os.path.basename(p)}: {e.message}")
+                return errs, no_trash
+
+            def done(r):
+                if isinstance(r, list):          # in_thread's error
+                    r = (r, [])
+                errs, no_trash = r
+                if errs:
+                    notify("Could not move to the Trash", "\n".join(errs[:5]), urgent=True)
+                if no_trash:
+                    self.delete_paths(no_trash, why="This drive has no Trash. ")
+            self.in_thread(work, done)
+
+        def delete_paths(self, paths, why=""):
+            """Delete for good, after asking (Shift+Delete, or a drive without a Trash)."""
+            names = [os.path.basename(p) for p in paths]
+            what = f"“{names[0]}”" if len(names) == 1 else f"these {len(names)} items"
+            if not self.confirm(f"Delete {what} for good?", why + "This cannot be undone. A shortcut is "
+                                "removed on its own; what it points to stays.", "_Delete"):
+                return
+
+            def work():
+                errs = []
+                for p in paths:
+                    try:
+                        if os.path.isdir(p) and not os.path.islink(p):
+                            shutil.rmtree(p)
+                        else:
+                            os.unlink(p)
+                    except OSError as e:
+                        errs.append(f"{os.path.basename(p)}: {e.strerror}")
+                return errs
+            self.in_thread(work, lambda errs: errs and notify("Could not delete", "\n".join(errs[:5]), urgent=True))
+
+        def confirm(self, title, text, yes):
+            d = Gtk.MessageDialog(message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.NONE, text=title)
+            d.format_secondary_text(text)
+            d.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, yes, Gtk.ResponseType.OK)
+            d.set_default_response(Gtk.ResponseType.CANCEL)
+            d.set_position(Gtk.WindowPosition.CENTER)
+            d.set_keep_above(True)
+            ok = d.run() == Gtk.ResponseType.OK
+            d.destroy()
+            return ok
+
+        def trash_items(self, items):
+            items = [i for i in items if not i.special]
+            if items:
+                self.trash_paths([i.path for i in items])
+
+        # ---- opening
+        def launch_ctx(self, time=0):
+            ctx = Gdk.Display.get_default().get_app_launch_context()
+            if time:
+                ctx.set_timestamp(time)
+            return ctx
+
+        def open_items(self, items, time=0):
+            for it in items:
+                try:
+                    if it.special == SPECIAL_TRASH:
+                        self.open_trash()
+                    elif it.app:
+                        self.launch_app(it, time)
+                    elif it.broken:
+                        notify("Desktop", f"{it.label}: what this shortcut points to is gone ({os.readlink(it.path)})", urgent=True)
+                    else:
+                        Gio.AppInfo.launch_default_for_uri(it.uri, self.launch_ctx(time))
+                except GLib.Error:
+                    self.open_with_dialog(it)
+
+        def launch_app(self, it, time):
+            real = os.path.realpath(it.path)
+            trusted = os.access(it.path, os.X_OK) or real.startswith(TRUSTED_APP_DIRS)
+            if not trusted:
+                d = Gtk.MessageDialog(message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.NONE,
+                                      text=f"Start “{it.label}”?")
+                d.format_secondary_text("This launcher is not marked as trusted. Start it only if you know where it comes from.\n\n"
+                                        "Command: " + (it.app.get_commandline() or "?"))
+                d.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Trust and start", Gtk.ResponseType.OK)
+                d.set_keep_above(True)
+                ok = d.run() == Gtk.ResponseType.OK
+                d.destroy()
+                if not ok:
+                    return
+                try:
+                    os.chmod(it.path, os.stat(it.path).st_mode | 0o111)
+                except OSError:
+                    pass
+            it.app.launch([], self.launch_ctx(time))
+
+        def open_with_dialog(self, it):
+            f = Gio.File.new_for_path(it.path)
+            d = Gtk.AppChooserDialog.new(None, Gtk.DialogFlags.MODAL, f)
+            d.set_keep_above(True)
+            if d.run() == Gtk.ResponseType.OK:
+                app = d.get_app_info()
+                if app:
+                    try:
+                        app.launch([f], self.launch_ctx())
+                    except GLib.Error as e:
+                        notify("Desktop", e.message, urgent=True)
+            d.destroy()
+
+        def thunar(self, method, *args):
+            """Thunar's D-Bus calls (it starts if it is not running)."""
+            try:
+                bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+                sig = "(" + "s" * len(args) + ")"
+                bus.call("org.xfce.FileManager", "/org/xfce/FileManager", "org.xfce.FileManager", method,
+                         GLib.Variant(sig, args), None, Gio.DBusCallFlags.NONE, -1, None, None, None)
+                return True
+            except GLib.Error:
+                return False
+
+        def open_trash(self):
+            if not self.thunar("DisplayFolder", "trash:///", "", ""):
+                spawn(["xdg-open", TRASH_FILES])
+
+        def show_in_folder(self, it):
+            real = os.path.realpath(it.path)
+            folder, name = os.path.dirname(real), os.path.basename(real)
+            if not self.thunar("DisplayFolderAndSelect", Gio.File.new_for_path(folder).get_uri(), name, "", ""):
+                spawn(["xdg-open", folder])
+
+        def properties(self, it):
+            if not self.thunar("DisplayFileProperties", it.uri, "", ""):
+                notify("Desktop", "Properties need Thunar", urgent=True)
+
+        def terminal(self, folder):
+            term = shutil.which("tux-term")
+            spawn([term, "--working-directory", folder] if term else ["x-terminal-emulator"], cwd=folder)
+
+        def empty_trash(self):
+            if not self.confirm("Empty the Trash?", "Everything in the Trash is deleted for good. "
+                                "This cannot be undone.", "_Empty Trash"):
+                return
+
+            def work():
+                if shutil.which("gio") and subprocess.run(["gio", "trash", "--empty"], capture_output=True).returncode == 0:
+                    return []
+                base = os.path.dirname(TRASH_FILES)
+                for sub in ("files", "info"):
+                    for e in os.scandir(os.path.join(base, sub)) if os.path.isdir(os.path.join(base, sub)) else []:
+                        try:
+                            if e.is_dir(follow_symlinks=False):
+                                shutil.rmtree(e.path)
+                            else:
+                                os.unlink(e.path)
+                        except OSError:
+                            pass
+                return []
+            self.in_thread(work, lambda _r: self.update_trash())
+
+        # ---- clipboard (Thunar's format, so copy / paste works both ways)
+        def clip(self, items, mode):
+            items = [i for i in items if not i.special]
+            if not items:
+                return
+            body = mode + "\n" + "\n".join(i.uri for i in items)
+            if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
+                cmd = ["wl-copy", "-t", "x-special/gnome-copied-files"]
+            elif shutil.which("xclip"):
+                cmd = ["xclip", "-selection", "clipboard", "-t", "x-special/gnome-copied-files", "-i"]
+            else:
+                notify("Desktop", "Copying files needs wl-copy (Wayland) or xclip (X11)", urgent=True)
+                return
+            try:
+                p = subprocess.Popen(["setsid", "-f", *cmd], stdin=subprocess.PIPE,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                p.communicate(body.encode(), timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                return
+            self.cut = {i.name for i in items} if mode == "cut" else set()
+            self.cut_owner = True
+            self.area.queue_draw()
+
+        def on_clipboard_change(self, *_):
+            if getattr(self, "cut_owner", False):
+                self.cut_owner = False      # this change is our own copy
+                return
+            if self.cut:
+                self.cut = set()
+                self.area.queue_draw()
+
+        def copy_paths(self, items):
+            text = "\n".join(i.path for i in items)
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1)
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).store()
+
+        def paste(self, cell, link=False):
+            cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+
+            def got(_cb, data, *_):
+                mode, uris = "copy", []
+                raw = data.get_data() if data and data.get_length() > 0 else b""
+                if raw:
+                    lines = raw.decode("utf-8", "replace").splitlines()
+                    if lines and lines[0] in ("copy", "cut"):
+                        mode, uris = lines[0], lines[1:]
+                    else:
+                        uris = lines
+                if not uris:
+                    uris = cb.wait_for_uris() or []
+                paths = [p for p in (Gio.File.new_for_uri(u.strip()).get_path() for u in uris if u.strip()) if p]
+                if not paths:
+                    return
+                op = "link" if link else ("move" if mode == "cut" else "copy")
+                self.transfer(paths, self.cfg.dir, op, cell)
+                if mode == "cut" and not link:
+                    cb.set_text("", -1)
+            cb.request_contents(GNOME_FILES, got)
+
+        def can_paste(self):
+            ok, targets = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_for_targets()
+            names = {t.name() for t in targets or []} if ok else set()
+            return bool(names & {"x-special/gnome-copied-files", "text/uri-list"})
+
+        # ---- rename, new
+        def rename(self, name):
+            it = self.by_name(name)
+            if not it or it.special or name not in self.cells:
+                return
+            x, y, w, h = self.cell_rect(self.cells[name])
+            pop = Gtk.Popover.new(self.area)
+            r = Gdk.Rectangle()
+            r.x, r.y, r.width, r.height = int(x), int(y + 6 + self.cfg.icon), int(w), 4
+            pop.set_pointing_to(r)
+            pop.set_position(Gtk.PositionType.BOTTOM)
+            box = Gtk.Box(spacing=6)
+            box.set_border_width(6)
+            entry = Gtk.Entry(text=name, width_chars=max(18, min(48, len(name) + 4)))
+            btn = Gtk.Button.new_with_mnemonic("_Rename")
+            btn.get_style_context().add_class("suggested-action")
+            box.pack_start(entry, True, True, 0)
+            box.pack_start(btn, False, False, 0)
+            pop.add(box)
+
+            def apply(*_):
+                new = entry.get_text().strip()
+                pop.popdown()
+                if not new or new == name:
+                    return
+                if "/" in new:
+                    notify("Rename", "A name cannot contain /", urgent=True)
+                    return
+                if os.path.lexists(os.path.join(self.cfg.dir, new)):
+                    notify("Rename", f"“{new}” is already on the desktop", urgent=True)
+                    return
+                try:
+                    Gio.File.new_for_path(it.path).set_display_name(new, None)
+                except GLib.Error as e:
+                    notify("Rename", e.message, urgent=True)
+            entry.connect("activate", apply)
+            btn.connect("clicked", apply)
+            pop.connect("closed", lambda p: GLib.idle_add(p.destroy))
+            pop.show_all()
+            entry.grab_focus()
+            stem = os.path.splitext(name)[0] if not it.is_dir and not name.startswith(".") else name
+            entry.select_region(0, len(stem))
+
+        def new_folder(self, cell):
+            name = unique_name(self.cfg.dir, "New folder")
+            try:
+                os.mkdir(os.path.join(self.cfg.dir, name))
+            except OSError as e:
+                notify("Desktop", f"New folder: {e.strerror}", urgent=True)
+                return
+            self.reserve([name], cell)
+            self.rename_next = name
+
+        def new_document(self, cell):
+            name = unique_name(self.cfg.dir, "New document.txt")
+            try:
+                open(os.path.join(self.cfg.dir, name), "x").close()
+            except OSError as e:
+                notify("Desktop", f"New document: {e.strerror}", urgent=True)
+                return
+            self.reserve([name], cell)
+            self.rename_next = name
+
+        # ---- menus
+        def menu_item(self, menu, label, cb=None, sensitive=True, icon=None):
+            mi = Gtk.MenuItem.new_with_mnemonic(label)
+            if cb:
+                mi.connect("activate", lambda *_: cb())
+            mi.set_sensitive(sensitive)
+            menu.append(mi)
+            return mi
+
+        def sub(self, menu, label):
+            mi = Gtk.MenuItem.new_with_mnemonic(label)
+            m = Gtk.Menu()
+            mi.set_submenu(m)
+            menu.append(mi)
+            return m
+
+        def popup(self, menu, ev):
+            menu.show_all()
+            menu.attach_to_widget(self.area, None)
+            menu.connect("deactivate", lambda m: GLib.idle_add(m.destroy))
+            menu.popup_at_pointer(ev)
+
+        def item_menu(self, ev):
+            items = self.selected()
+            if not items:
+                return
+            one = items[0] if len(items) == 1 else None
+            files = [i for i in items if not i.special]
+            menu = Gtk.Menu()
+            t = ev.time
+            self.menu_item(menu, "_Open", lambda: self.open_items(items, t))
+            if one and one.special == SPECIAL_TRASH:
+                self.menu_item(menu, "_Empty Trash", self.empty_trash, sensitive=one.gicon.get_names()[0] == "user-trash-full")
+                self.popup(menu, ev)
+                return
+            if one and not one.special and not one.app and not one.broken:
+                ow = self.sub(menu, "Open _with")
+                f = Gio.File.new_for_path(one.path)
+                apps = Gio.AppInfo.get_recommended_for_type(one.mime) if one.mime else []
+                for app in apps[:12]:
+                    mi = Gtk.MenuItem(label=app.get_display_name())
+                    mi.connect("activate", lambda _m, a=app: a.launch([f], self.launch_ctx()))
+                    ow.append(mi)
+                if apps:
+                    ow.append(Gtk.SeparatorMenuItem())
+                self.menu_item(ow, "_Other application…", lambda: self.open_with_dialog(one))
+            if one and one.is_link and not one.broken:
+                self.menu_item(menu, "Open file _location", lambda: self.show_in_folder(one))
+            if one and one.is_dir:
+                self.menu_item(menu, "Open in _terminal", lambda: self.terminal(os.path.realpath(one.path)))
+            if files:
+                menu.append(Gtk.SeparatorMenuItem())
+                self.menu_item(menu, "Cu_t", lambda: self.clip(files, "cut"))
+                self.menu_item(menu, "_Copy", lambda: self.clip(files, "copy"))
+                self.menu_item(menu, "Copy _path", lambda: self.copy_paths(files))
+                menu.append(Gtk.SeparatorMenuItem())
+                if one:
+                    self.menu_item(menu, "_Rename…", lambda: self.rename(one.name))
+                links = all(i.is_link for i in files)
+                self.menu_item(menu, "Remove from _desktop" if links else "Move to _Trash",
+                               lambda: self.trash_items(files))
+            if one and not one.special:
+                menu.append(Gtk.SeparatorMenuItem())
+                self.menu_item(menu, "P_roperties", lambda: self.properties(one))
+            if one and one.special == SPECIAL_HOME:
+                self.menu_item(menu, "Open in _terminal", lambda: self.terminal(HOME))
+            self.popup(menu, ev)
+
+        def desktop_menu(self, ev):
+            cell = self.cell_at(ev.x, ev.y)
+            cfg = self.cfg
+            menu = Gtk.Menu()
+            view = self.sub(menu, "_View")
+            group = None
+            sizes = [("_Large icons", 64), ("_Medium icons", 48), ("_Small icons", 32)]
+            for label, px in sizes:
+                mi = Gtk.RadioMenuItem.new_with_mnemonic_from_widget(group, label)
+                group = mi
+                mi.set_active(cfg.icon == px)
+                mi.connect("toggled", lambda m, px=px: m.get_active() and state_set("DESKTOP_ICON_SIZE", px))
+                view.append(mi)
+            view.append(Gtk.SeparatorMenuItem())
+            for label, key, val in (("_Auto arrange icons", "DESKTOP_AUTO_ARRANGE", cfg.auto),
+                                    ("Show _hidden files", "DESKTOP_HIDDEN", cfg.hidden),
+                                    ("Show _Trash", "DESKTOP_TRASH_ICON", cfg.trash),
+                                    ("Show H_ome", "DESKTOP_HOME_ICON", cfg.home),
+                                    ("Show _desktop icons", "DESKTOP_ICONS", True)):
+                mi = Gtk.CheckMenuItem.new_with_mnemonic(label)
+                mi.set_active(val)
+                mi.connect("toggled", lambda m, key=key: state_set(key, "on" if m.get_active() else "off"))
+                view.append(mi)
+            view.append(Gtk.SeparatorMenuItem())
+            self.menu_item(view, "Al_ign icons now", self.arrange, sensitive=not cfg.auto)
+            sort = self.sub(menu, "S_ort by")
+            group = None
+            for label, key in (("_Name", "name"), ("_Size", "size"), ("_Item type", "type"), ("_Date modified", "date")):
+                mi = Gtk.RadioMenuItem.new_with_mnemonic_from_widget(group, label)
+                group = mi
+                mi.set_active(cfg.sort == key)
+                mi.connect("activate", lambda m, key=key: m.get_active() and self.sort_by(key))
+                sort.append(mi)
+            self.menu_item(menu, "R_efresh", self.rescan)
+            menu.append(Gtk.SeparatorMenuItem())
+            can = self.can_paste()
+            self.menu_item(menu, "_Paste", lambda: self.paste(cell), sensitive=can)
+            self.menu_item(menu, "Paste _shortcut", lambda: self.paste(cell, link=True), sensitive=can)
+            new = self.sub(menu, "Ne_w")
+            self.menu_item(new, "_Folder", lambda: self.new_folder(cell))
+            self.menu_item(new, "_Text document", lambda: self.new_document(cell))
+            menu.append(Gtk.SeparatorMenuItem())
+            self.menu_item(menu, "Open the desktop _folder", lambda: spawn(["xdg-open", cfg.dir]))
+            self.menu_item(menu, "Open in _terminal", lambda: self.terminal(cfg.dir))
+            menu.append(Gtk.SeparatorMenuItem())
+            self.menu_item(menu, "Change the _wallpaper…", lambda: spawn(settings_cmd("wallpaper")))
+            self.menu_item(menu, "Desktop _settings…", lambda: spawn(settings_cmd("icons")))
+            self.popup(menu, ev)
+
+        def sort_by(self, key):
+            if key != self.cfg.sort:
+                state_set("DESKTOP_SORT", key)
+                self.cfg.sort = key
+                self.cfg.raw["DESKTOP_SORT"] = key
+            self.arrange()
+
+    app = Desktop()
+    return app.run(argv)
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else "start"
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    if cmd == "send":
+        if len(args) < 2:
+            print("tux-desktop send FILE…", file=sys.stderr)
+            return 2
+        return cmd_send(args[1:])
+    if cmd == "dir":
+        print(Config().dir)
+        return 0
+    if cmd == "pick-folder":
+        return cmd_pick_folder()
+    if cmd in ("on", "off"):
+        state_set("DESKTOP_ICONS", cmd)
+        if cmd == "on":
+            spawn([os.path.realpath(sys.argv[0]), "start"])
+        # off: the running desktop sees the setting change and goes away
+        return 0
+    if cmd == "status":
+        cfg = Config()
+        print(f"{'on' if cfg.enabled else 'off'}  {cfg.dir}")
+        return 0
+    if cmd not in ("start", "reload", "arrange", "quit"):
+        print(f"tux-desktop: unknown command '{cmd}' (try --help)", file=sys.stderr)
+        return 2
+    if cmd == "start" and not Config().enabled:
+        return 0
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        print("tux-desktop: no display", file=sys.stderr)
+        return 1
+    return gui_main([sys.argv[0], cmd])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

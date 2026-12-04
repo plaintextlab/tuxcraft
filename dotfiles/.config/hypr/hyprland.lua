@@ -341,6 +341,8 @@ workspace_rules()
 for _, ns in ipairs({ "waybar", "rofi", "launcher", "notifications" }) do
     hl.layer_rule({ match = { namespace = ns }, blur = true, ignore_alpha = 0.3 })
 end
+-- Desktop icons (tux-desktop, bottom layer): there from the start, no sliding in.
+hl.layer_rule({ match = { namespace = "tux-desktop" }, no_anim = true })
 
 ------------------------------------------------------------------ start
 hl.on("hyprland.start", function()

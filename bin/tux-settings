@@ -6,7 +6,7 @@
 # of its own. Works in dwm and Hyprland, follows the colour theme, and fits any window size: a
 # narrow window shows the list and the page one at a time.
 #   tux-settings [PAGE]      open, at a page: network bluetooth sound displays devices appearance
-#                            wallpaper apps desktop workspaces keyboard power privacy updates vms extras
+#                            wallpaper apps desktop icons workspaces keyboard power privacy updates vms extras
 #                            monitor about
 # Keys: ↑↓ (or j k) choose, Enter / → open the page, Esc / ← back to the list, / search,
 # Space / Enter change a setting, ←→ step a value, q or Ctrl+Q close. In Wi-Fi, Bluetooth, Sound
@@ -1425,6 +1425,139 @@ class DesktopPage(Page):
         self.app.toast("Hot corner " + ("on" if on else "off"))
 
 
+DESK_OFF = ("0", "off", "no", "false")
+
+
+class DesktopIconsPage(Page):
+    key, name, icon = "icons", "Desktop icons", "󰍹"
+    words = "desktop icons folder shortcuts files icon size spacing grid arrange sort trash home click hidden"
+    subtitle = "Files and folders on the desktop, as in Windows. Changes show at once."
+    folder = ""
+
+    def load(self):
+        self.folder = sh(["tux-desktop", "dir"]).strip() if have("tux-desktop") else ""
+
+    def items(self):
+        a = self.app
+        if not have("tux-desktop"):
+            return [Item("tux-desktop is not installed", "info", desc="It comes with tuxcraft: run tux-update.")]
+        on = state_get("DESKTOP_ICONS", "on") not in DESK_OFF
+        it = [Item("Show icons on the desktop", "toggle", value=on, icon="󰍹", on=self.toggle,
+                   desc="Right-click the desktop for more: view, sort by, new folder, paste.")]
+        if not on:
+            return it
+        # the folder
+        cur = state_get("DESKTOP_DIR", "")
+        xdg = sh(["xdg-user-dir", "DESKTOP"]).strip() or os.path.join(HOME, "Desktop")
+        places = [("", f"Desktop  —  {xdg.replace(HOME, '~', 1)}"),
+                  ("~", "Home  —  ~")]
+        for key, label in (("DOCUMENTS", "Documents"), ("DOWNLOAD", "Downloads"), ("PICTURES", "Pictures")):
+            p = sh(["xdg-user-dir", key]).strip()
+            if p and p != HOME and os.path.isdir(p):
+                places.append(("~" + p[len(HOME):] if p.startswith(HOME + "/") else p, f"{label}  —  {p.replace(HOME, '~', 1)}"))
+        if cur and cur not in [k for k, _ in places]:
+            places.append((cur, f"{cur}  —  your folder"))
+        places += [(":pick", "Choose another folder…"), (":type", "Type a path…")]
+        it.append(Item("Folder shown on the desktop", "choice", value=cur, icon="󰉋", options=places,
+                       on=self.set_folder, desc="Now: " + (self.folder.replace(HOME, "~", 1) or "…") +
+                       ". Any folder works; Thunar's Send to Desktop puts shortcuts there."))
+        # looks
+        it.append(Item("Icons", "header"))
+        size = state_get("DESKTOP_ICON_SIZE", "48") or "48"
+        sizes = [("24", "Tiny  —  24 px"), ("32", "Small  —  32 px"), ("40", "40 px"), ("48", "Medium  —  48 px"),
+                 ("56", "56 px"), ("64", "Large  —  64 px"), ("80", "80 px"), ("96", "Extra large  —  96 px"),
+                 ("128", "Huge  —  128 px")]
+        if size not in [s for s, _ in sizes]:
+            sizes.append((size, f"{size} px"))
+        it.append(Item("Icon size", "choice", value=size, icon="󰕰", options=sizes,
+                       on=lambda v: self.set("DESKTOP_ICON_SIZE", v, f"Icon size {v} px")))
+        gaps = [("0", "None"), ("4", "4 px"), ("8", "8 px"), ("16", "16 px"), ("24", "24 px"), ("32", "32 px"),
+                ("48", "48 px"), ("64", "64 px"), ("96", "96 px")]
+        for key, label, dflt in (("DESKTOP_SPACING_X", "Space between columns", "16"),
+                                 ("DESKTOP_SPACING_Y", "Space between rows", "8")):
+            v = state_get(key, dflt) or dflt
+            opts = [(g, t + ("  —  default" if g == dflt else "")) for g, t in gaps]
+            if v not in [g for g, _ in gaps]:
+                opts.append((v, f"{v} px"))
+            it.append(Item(label, "choice", value=v, icon="󰘖" if key.endswith("X") else "󰘕", options=opts,
+                           on=lambda val, key=key, label=label: self.set(key, val, f"{label}: {val} px")))
+        lines = int(state_get("DESKTOP_LABEL_LINES", "2") or 2)
+        it.append(Item("Lines of text under an icon", "step", value=lines, icon="󰉿",
+                       data=("DESKTOP_LABEL_LINES", 1, 4, lambda n: None),
+                       desc="Longer names end in …; a selected icon shows the whole name."))
+        ts = state_get("DESKTOP_TEXT_SIZE", "0") or "0"
+        it.append(Item("Text size", "choice", value=ts, icon="󰛂",
+                       options=[("0", "Same as the system font")] + [(str(n), f"{n} pt") for n in range(8, 19)],
+                       on=lambda v: self.set("DESKTOP_TEXT_SIZE", v, "Text size changed")))
+        # arranging
+        it.append(Item("Arranging", "header"))
+        auto = state_get("DESKTOP_AUTO_ARRANGE", "off") not in DESK_OFF
+        it.append(Item("Auto arrange", "toggle", value=auto, icon="󰒺",
+                       on=lambda v: self.set("DESKTOP_AUTO_ARRANGE", "on" if v else "off",
+                                             "Icons " + ("stay in sort order" if v else "stay where you drop them")),
+                       desc="On: always in sort order. Off: icons stay where you drag them."))
+        sort = state_get("DESKTOP_SORT", "name") or "name"
+        it.append(Item("Sort by", "choice", value=sort, icon="󰒿",
+                       options=[("name", "Name"), ("type", "Item type"), ("size", "Size"), ("date", "Date modified (newest first)")],
+                       on=self.set_sort, desc="Folders come first. Picking one lines the icons up in that order."))
+        it.append(Item("Line the icons up now", "action", icon="󰑓",
+                       on=lambda: (spawn(["tux-desktop", "arrange"]), a.toast("Icons lined up"))))
+        # behaviour
+        it.append(Item("Behaviour", "header"))
+        click = state_get("DESKTOP_CLICK", "double") or "double"
+        it.append(Item("Open with", "choice", value=click, icon="󰍽",
+                       options=[("double", "A double-click (Windows)"), ("single", "A single click")],
+                       on=lambda v: self.set("DESKTOP_CLICK", v, f"Opens with a {v} click")))
+        for key, label, dflt, icon, desc in (
+                ("DESKTOP_TRASH_ICON", "Trash icon", "on", "󰆴", "Drop files on it to throw them away; right-click empties it."),
+                ("DESKTOP_HOME_ICON", "Home folder icon", "off", "󰋜", None),
+                ("DESKTOP_HIDDEN", "Show hidden files", "off", "󰈈", "Names starting with a dot.")):
+            v = state_get(key, dflt) not in DESK_OFF
+            it.append(Item(label, "toggle", value=v, icon=icon, desc=desc,
+                           on=lambda val, key=key, label=label: self.set(key, "on" if val else "off",
+                                                                         f"{label} {'on' if val else 'off'}")))
+        it.append(Item("", "header"))
+        it.append(Item("Open the desktop folder", "action", icon="󰉋",
+                       on=lambda: self.folder and spawn(["xdg-open", self.folder])))
+        return it
+
+    def set(self, key, value, msg):
+        state_set(key, str(value))      # the desktop watches the state file and follows at once
+        self.app.toast(msg)
+
+    def toggle(self, on):
+        self.app.job("Turning the desktop icons " + ("on" if on else "off"),
+                     ["tux-desktop", "on" if on else "off"], "Desktop icons " + ("on" if on else "off"))
+
+    def set_sort(self, v):
+        state_set("DESKTOP_SORT", v)
+        self.app.after(0.5, lambda: spawn(["tux-desktop", "arrange"]))
+        self.app.toast("Sorted by " + {"type": "item type", "date": "date modified"}.get(v, v))
+
+    def set_folder(self, v):
+        a = self.app
+        if v == ":pick":
+            a.bg(lambda: sh(["tux-desktop", "pick-folder"], 3600).strip(),
+                 lambda p: p and not isinstance(p, Exception) and self.use_folder(p))
+        elif v == ":type":
+            a.ask("Folder for the desktop", (self.folder or HOME).replace(HOME, "~", 1),
+                  lambda t: self.use_folder(os.path.expanduser(t.strip())))
+        else:
+            self.use_folder(v)
+
+    def use_folder(self, p):
+        if p and p not in ("~",) and not os.path.isdir(os.path.expanduser(p)):
+            self.app.toast(f"No such folder: {p}", error=True)
+            return
+        if p.startswith(HOME + "/"):
+            p = "~" + p[len(HOME):]
+        elif p == HOME:
+            p = "~"
+        state_set("DESKTOP_DIR", p)
+        self.app.toast("The desktop shows " + (p or "the Desktop folder"))
+        self.app.bg(self.load, lambda _: None)
+
+
 def rules_path():
     return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "tuxcraft", "workspace-rules")
 
@@ -2207,7 +2340,7 @@ class AboutPage(Page):
 
 
 PAGES = [NetworkPage, BluetoothPage, SoundPage, DisplaysPage, DevicesPage, AppearancePage, WallpaperPage,
-         AppsPage, DesktopPage, WorkspacesPage, KeysPage, PowerPage, PrivacyPage, UpdatesPage, VMsPage, ExtrasPage,
+         AppsPage, DesktopPage, DesktopIconsPage, WorkspacesPage, KeysPage, PowerPage, PrivacyPage, UpdatesPage, VMsPage, ExtrasPage,
          MonitorPage, AboutPage]
 
 

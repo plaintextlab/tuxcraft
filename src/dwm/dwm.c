@@ -118,7 +118,7 @@ enum { NetSupported, NetWMName, NetWMState, NetWMCheck,
        NetSystemTray, NetSystemTrayOP, NetSystemTrayOrientation, NetSystemTrayOrientationHorz,
        NetWMFullscreen, NetWMSticky, NetActiveWindow, NetWMWindowType,
        NetWMWindowTypeDialog, NetClientList, NetWMWindowTypeDock, NetWMWindowTypeMenu,
-       NetWMWindowTypeNotification,
+       NetWMWindowTypeNotification, NetWMWindowTypeDesktop,
        NetNumberOfDesktops, NetCurrentDesktop, NetDesktopNames, NetWMDesktop, NetLast };
 enum { Manager, Xembed, XembedInfo, XLast }; /* Xembed atoms */ /* EWMH atoms (extended window manager hints) */
 enum { WMProtocols, WMDelete, WMState, WMTakeFocus, WMLast }; /* default atoms */
@@ -278,6 +278,10 @@ static int gettextprop(Window w, Atom atom, char *text, unsigned int size);
 static void grabbuttons(Client *c, int focused);
 static void grabkeys(void);
 static int ispanel(Client *c);
+static int isdesktop(Window w);
+static void placedesktop(int x, int y, int w, int h);
+static void replacedesktop(void);
+static void focusdesktop(void);
 static int ispopup(Client *c);
 static void incnmaster(const Arg *arg);
 static void keypress(XEvent *e);
@@ -442,6 +446,7 @@ static Display *dpy;
 static Drw *drw;
 static Monitor *mons, *selmon;
 static Window root, wmcheckwin;
+static Window desktopwin = None; /* tuxcraft: tux-desktop's icons (see isdesktop) */
 
 static xcb_connection_t *xcon;
 
@@ -919,6 +924,11 @@ clientmessage(XEvent *e)
 	}
 
 
+	if (desktopwin && cme->window == desktopwin) {
+		if (cme->message_type == netatom[NetActiveWindow])
+			focusdesktop();
+		return;
+	}
 	if (!c)
 		return;
 	if (cme->message_type == netatom[NetWMState]) {
@@ -993,6 +1003,7 @@ configurenotify(XEvent *e)
 						resizeclient(c, m->mx, m->my, m->mw, m->mh);
 				resizebarwin(m);
 			}
+			replacedesktop();
 			focus(NULL);
 			arrange(NULL);
 		}
@@ -1005,6 +1016,15 @@ configurerequest(XEvent *e)
 	Client *c;
 	Monitor *m;
 	XConfigureRequestEvent *ev = &e->xconfigurerequest;
+	XWindowAttributes dwa;
+
+	if (desktopwin && ev->window == desktopwin) { /* tuxcraft: it may pick the monitor, not the size */
+		if (XGetWindowAttributes(dpy, desktopwin, &dwa))
+			placedesktop(ev->value_mask & CWX ? ev->x : dwa.x, ev->value_mask & CWY ? ev->y : dwa.y,
+			             ev->value_mask & CWWidth ? ev->width : dwa.width,
+			             ev->value_mask & CWHeight ? ev->height : dwa.height);
+		return;
+	}
 	XWindowChanges wc;
 
 	if ((c = wintoclient(ev->window))) {
@@ -1090,6 +1110,10 @@ destroynotify(XEvent *e)
 	Client *c;
 	XDestroyWindowEvent *ev = &e->xdestroywindow;
 
+	if (desktopwin && ev->window == desktopwin) {
+		desktopwin = None;
+		return;
+	}
 	if ((c = wintoclient(ev->window)))
 		unmanage(c, 1);
 
@@ -1295,7 +1319,7 @@ focus(Client *c)
 		    setfocus(c); /* inform X11 that c now has input focus */
 		}
 	} else {
-		XSetInputFocus(dpy, selmon->barwin, RevertToPointerRoot, CurrentTime);
+		XSetInputFocus(dpy, desktopwin ? desktopwin : selmon->barwin, RevertToPointerRoot, CurrentTime);
 		XDeleteProperty(dpy, root, netatom[NetActiveWindow]);
 	}
 	if(selmon->sel && selmon->sel->isfullscreen){ /* if previous client was fullscreen, toggle off and then back for the new */
@@ -1530,6 +1554,62 @@ grabkeys(void)
 int
 ispanel(Client *c) {
     return c && !strcmp(c->name, panel[0]);
+}
+
+/* tuxcraft: desktop icons (tux-desktop). A window of type _NET_WM_WINDOW_TYPE_DESKTOP is not a
+ * client: dwm maps it below every window, fits it to the window area of its monitor (so the bar
+ * stays clear) and never tiles, tags or raises it. Clicking it sends _NET_ACTIVE_WINDOW, which
+ * gives it the keyboard (F2, Delete, Ctrl+C …); with no window on the tag it has the keyboard too. */
+int
+isdesktop(Window w)
+{
+	Atom real, type = None;
+	int format;
+	unsigned long n, extra;
+	unsigned char *p = NULL;
+
+	if (XGetWindowProperty(dpy, w, netatom[NetWMWindowType], 0L, 1L, False, XA_ATOM,
+	                       &real, &format, &n, &extra, &p) == Success && p) {
+		if (n > 0)
+			type = *(Atom *)p;
+		XFree(p);
+	}
+	return type == netatom[NetWMWindowTypeDesktop];
+}
+
+void
+placedesktop(int x, int y, int w, int h)
+{
+	Monitor *m;
+
+	if (!desktopwin)
+		return;
+	m = recttomon(x, y, w > 0 ? w : 1, h > 0 ? h : 1);
+	XMoveResizeWindow(dpy, desktopwin, m->wx, m->wy, m->ww, m->wh);
+	XLowerWindow(dpy, desktopwin);
+}
+
+void
+replacedesktop(void)
+{
+	XWindowAttributes wa;
+
+	if (desktopwin && XGetWindowAttributes(dpy, desktopwin, &wa))
+		placedesktop(wa.x, wa.y, wa.width, wa.height);
+}
+
+void
+focusdesktop(void)
+{
+	if (!desktopwin)
+		return;
+	if (selmon->sel) {
+		unfocus(selmon->sel, 0);
+		selmon->sel = NULL;
+	}
+	XSetInputFocus(dpy, desktopwin, RevertToPointerRoot, CurrentTime);
+	XDeleteProperty(dpy, root, netatom[NetActiveWindow]);
+	drawbars();
 }
 
 int
@@ -1783,6 +1863,13 @@ maprequest(XEvent *e)
 
 	if (!XGetWindowAttributes(dpy, ev->window, &wa) || wa.override_redirect)
 		return; /* gets window geom and data */
+	if (isdesktop(ev->window)) { /* tuxcraft: desktop icons, under everything */
+		desktopwin = ev->window;
+		placedesktop(wa.x, wa.y, wa.width, wa.height);
+		XMapWindow(dpy, desktopwin);
+		XLowerWindow(dpy, desktopwin);
+		return;
+	}
 	if (!wintoclient(ev->window)) /* if window is not already managed by dwm */
 		manage(ev->window, &wa); /* call manage to start managing it */
 }
@@ -3034,6 +3121,13 @@ scan(void)
 			if (!XGetWindowAttributes(dpy, wins[i], &wa)
 			|| wa.override_redirect || XGetTransientForHint(dpy, wins[i], &d1))
 				continue;
+			if (isdesktop(wins[i])) { /* tuxcraft: dwm restarted under the desktop icons */
+				if (wa.map_state == IsViewable) {
+					desktopwin = wins[i];
+					placedesktop(wa.x, wa.y, wa.width, wa.height);
+				}
+				continue;
+			}
 			if (wa.map_state == IsViewable || getstate(wins[i]) == IconicState)
 				manage(wins[i], &wa);
 		}
@@ -3265,6 +3359,7 @@ setup(void)
 	netatom[NetWMWindowTypeDock] = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DOCK", False);
 	netatom[NetWMWindowTypeMenu] = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_MENU", False);
 	netatom[NetWMWindowTypeNotification] = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_NOTIFICATION", False);
+	netatom[NetWMWindowTypeDesktop] = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DESKTOP", False);
 	netatom[NetClientList] = XInternAtom(dpy, "_NET_CLIENT_LIST", False);
 	xatom[Manager] = XInternAtom(dpy, "MANAGER", False);
 	xatom[Xembed] = XInternAtom(dpy, "_XEMBED", False);
@@ -3643,6 +3738,7 @@ togglebar(const Arg *arg)
 		}
 		XConfigureWindow(dpy, systray->win, CWY, &wc);
 	}	
+	replacedesktop();
 	arrange(selmon);
 }
 
@@ -3825,6 +3921,10 @@ unmapnotify(XEvent *e)
 	Client *c;
 	XUnmapEvent *ev = &e->xunmap;
 
+	if (desktopwin && ev->window == desktopwin) {
+		desktopwin = None;
+		return;
+	}
 	if ((c = wintoclient(ev->window))) {
 		if (ev->send_event)
 			setclientstate(c, WithdrawnState);

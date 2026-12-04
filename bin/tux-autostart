@@ -127,6 +127,9 @@ case $session in
     (( idle > 0 )) && tux-awake start
     ;;
 esac
+# Desktop icons (Settings → Desktop icons). After picom, so the wallpaper shows through them.
+# Returns at once when they are off (DESKTOP_ICONS=off) or already showing.
+command -v tux-desktop >/dev/null && { tux-desktop start & }
 # Notifications: only once the compositor (picom) runs and the screens are set up (autorandr,
 # tux-display). dunst picks how it draws when it starts; a compositor or screen change after
 # that left its popups mapped but empty (invisible) until it was restarted.

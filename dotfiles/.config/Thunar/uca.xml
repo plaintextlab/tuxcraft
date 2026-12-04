@@ -13,6 +13,22 @@
 	<directories/>
 </action>
 <action>
+	<icon>user-desktop</icon>
+	<name>Send to Desktop</name>
+	<submenu></submenu>
+	<unique-id>1792921976998965-12</unique-id>
+	<command>tux-desktop send %F</command>
+	<description>Put a shortcut to these on the desktop (the folder in Settings → Desktop icons)</description>
+	<range></range>
+	<patterns>*</patterns>
+	<directories/>
+	<audio-files/>
+	<image-files/>
+	<other-files/>
+	<text-files/>
+	<video-files/>
+</action>
+<action>
 	<icon>edit-paste</icon>
 	<name>Create file from clipboard</name>
 	<submenu>Utilities</submenu>
