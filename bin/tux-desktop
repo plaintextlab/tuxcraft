@@ -1873,8 +1873,6 @@ def gui_main(argv):
             if one and not one.special:
                 menu.append(Gtk.SeparatorMenuItem())
                 self.menu_item(menu, "P_roperties", lambda: self.properties(one))
-            if one and one.special == SPECIAL_HOME:
-                self.menu_item(menu, "Open in _terminal", lambda: self.terminal(HOME))
             self.popup(menu, ev)
 
         def desktop_menu(self, ev):
