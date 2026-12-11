@@ -3,9 +3,9 @@
  * overwritten; your own look: a style of your own, or tux-theme style glass). */
 @import "colors.css";
 
-window#waybar { background: @bg; color: @fg; }
+window#waybar { background: alpha(@bg, {{bar_alpha}}); color: @fg; }
 tooltip { background: @bg_alt; color: @fg; border: 1px solid @accent; }
-#workspaces button { padding: 0 8px; color: @fg_dim; border-radius: 0; }
+#workspaces button { padding: 0 8px; color: @fg_dim; border-radius: {{bar_radius}}px; }
 #workspaces button.active, #workspaces button.focused { background: @accent; color: @accent_fg; }
 #workspaces button.urgent { background: @red; color: @bg; }
 #submap { background: @red; color: @bg; padding: 0 8px; }

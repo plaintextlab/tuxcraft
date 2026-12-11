@@ -5,7 +5,8 @@
 #   tux-theme apply           re-render configs from the current state (after editing a palette)
 #   tux-theme list | current
 #   tux-theme style [dwm|glass]   the look: square and flat (dwm) or rounded and see-through (glass)
-#   tux-theme anim [name]         animation preset: tux, snappy, smooth, md3, off (no name: menu)
+#   tux-theme anim [name]         animation preset: smooth (default), tux, snappy, md3, off (no name: menu)
+#   tux-theme refresh             re-render and reload only Hyprland, the bar and notifications
 # Custom palettes: drop a <name>.theme file in ~/.config/tuxcraft/themes/ (copy one from
 # /usr/share/tuxcraft/themes/ as a starting point).
 # "wal" = colours made from the wallpaper (tux-wal, like pywal); picking a wallpaper switches to
@@ -17,7 +18,7 @@ CONF="$HOME/.config/tuxcraft"
 STATE="$CONF/state"
 
 THEME=gruvbox FONT="JetBrainsMono Nerd Font" TERM_FONT="JetBrainsMono Nerd Font"
-FONT_SIZE=11 TERM_FONT_SIZE=12 WALLPAPER=theme BROWSER=firefox STYLE=dwm ANIM=tux
+FONT_SIZE=11 TERM_FONT_SIZE=12 WALLPAPER=theme BROWSER=firefox STYLE=dwm ANIM=smooth
 # shellcheck source=/dev/null
 [[ -f $STATE ]] && . "$STATE"
 
@@ -66,6 +67,16 @@ render() {
       gtk_theme=adw-gtk3-dark icon_theme=Papirus-Dark prefer_dark=1 color_scheme=prefer-dark
     fi
     theme=$THEME theme_name=$name home=$HOME style=$STYLE
+    # The bar (Settings → Appearance → Bar): where, how tall, its text size, and per look how
+    # round its blocks are and how see-through it is. Unset: the look's own.
+    bv() { local v; v=$(sed -n "s/^$1=\"\{0,1\}\([0-9a-z]*\)\"\{0,1\}\$/\1/p" "$STATE" 2>/dev/null | tail -1); echo "${v:-$2}"; }
+    P=${STYLE^^}_
+    if [[ $STYLE == glass ]]; then r=12 ba=25 bk=72; else r=0 ba=100 bk=0; fi
+    bar_position=$(bv BAR_POSITION top); [[ $bar_position == bottom ]] || bar_position=top
+    bar_height=$(bv BAR_HEIGHT 30) bar_font_size=$(bv BAR_FONT_SIZE "$FONT_SIZE")
+    bar_radius=$(bv "${P}BAR_RADIUS" $r); bar_radius_in=$(( bar_radius > 3 ? bar_radius - 3 : 0 ))
+    pct() { local n=$1; ((n > 100)) && n=100; printf '%d.%02d' $((n / 100)) $((n % 100)); }
+    bar_alpha=$(pct "$(bv "${P}BAR_OPACITY" $ba)") block_alpha=$(pct "$(bv "${P}BAR_BLOCKS" $bk)")
     font=$FONT term_font=$TERM_FONT font_size=$FONT_SIZE term_font_size=$TERM_FONT_SIZE
     keys=(bg bg_dark bg_alt bg_hl fg fg_dim muted accent accent_fg red orange yellow green cyan blue magenta)
     for i in $(seq 0 15); do keys+=("color$i"); done
@@ -74,7 +85,7 @@ render() {
       printf 's|{{%s}}|%s|g\n' "$k" "$(esc "${!k}")"
       printf 's|{{%s_raw}}|%s|g\n' "$k" "$(esc "${!k#\#}")"
     done
-    for k in theme theme_name variant home font term_font font_size term_font_size gtk_theme icon_theme prefer_dark color_scheme papirus cursor_theme style; do
+    for k in theme theme_name variant home font term_font font_size term_font_size gtk_theme icon_theme prefer_dark color_scheme papirus cursor_theme style bar_position bar_height bar_font_size bar_radius bar_radius_in bar_alpha block_alpha; do
       printf 's|{{%s}}|%s|g\n' "$k" "$(esc "${!k}")"
     done
   ) >"$sedf"
@@ -91,11 +102,7 @@ render() {
     done < <(find "$dir" -type f -print0)
   done
   rm -f "$sedf"
-  # The animation preset (an unknown one: tux's own).
-  local af hy="$HOME/.config/hypr"
-  if af=$(anim_file "$ANIM") || af=$(anim_file tux); then
-    mkdir -p "$hy"; cp "$af" "$hy/anim.lua.tux-tmp" && mv "$hy/anim.lua.tux-tmp" "$hy/anim.lua"
-  fi
+  put_anim
   # Apps in a distrobox (Claude Desktop from tux-debian, ...) look for adw-gtk3 in the box's own
   # /usr/share/themes, which lacks it, and fall back to plain GTK. ~/.themes is shared with every
   # box: link the host's theme there through /run/host (where boxes see the host). On the host the
@@ -110,6 +117,27 @@ render() {
 }
 
 # Push settings to running apps. Silent no-ops outside a graphical session.
+# The animation preset into hypr/anim.lua (an unknown one: smooth, the default).
+put_anim() {
+  local af hy="$HOME/.config/hypr"
+  if af=$(anim_file "$ANIM") || af=$(anim_file smooth); then
+    mkdir -p "$hy"; cp "$af" "$hy/anim.lua.tux-tmp" && mv "$hy/anim.lua.tux-tmp" "$hy/anim.lua"
+  fi
+}
+
+# A new look or animation preset: only what shows it (Hyprland, the bar, notifications),
+# not the whole theme (GTK, browsers, login screen ...), so it takes a moment, not seconds.
+reload_look() {
+  [[ -n ${TUX_NO_RELOAD:-} ]] && return 0
+  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+    hyprctl reload >/dev/null 2>&1 || true
+    pkill -SIGUSR2 -x waybar 2>/dev/null || true
+  fi
+  pgrep -x dunst >/dev/null && { dunstctl reload 2>/dev/null || true; }
+  [[ -n ${MSG:-} ]] && { notify-send -a tuxcraft -t 1500 "Appearance" "$MSG" 2>/dev/null || true; }
+  return 0
+}
+
 reload_all() {
   [[ -n ${TUX_NO_RELOAD:-} ]] && return 0
   local tf; tf=$(theme_file "$THEME")
@@ -216,16 +244,17 @@ case ${1:-} in
             THEME=$2; state_set THEME "$2"; THEME_CHANGED=1; render; reload_all ;;
   style)    [[ -z ${2:-} ]] && { style_menu; exit 0; }
             [[ -d $SHARE/styles/$2 ]] || { echo "Unknown look '$2'. Try: $(list_styles | tr '\n' ' ')" >&2; exit 1; }
-            STYLE=$2; state_set STYLE "$2"; MSG="Look: $2"; render; reload_all ;;
+            STYLE=$2; state_set STYLE "$2"; MSG="Look: $2"; render; reload_look ;;
   anim)     [[ -z ${2:-} ]] && { anim_menu; exit 0; }
             anim_file "$2" >/dev/null || { echo "Unknown preset '$2'. Try: $(list_anims | tr '\n' ' ')" >&2; exit 1; }
-            ANIM=$2; state_set ANIM "$2"; MSG="Animations: $2"; render; reload_all ;;
+            ANIM=$2; state_set ANIM "$2"; MSG="Animations: $2"; put_anim; reload_look ;;
   styles)   list_styles ;;
   anims)    list_anims ;;
+  refresh)  render; reload_look ;;   # the bar, Hyprland, notifications only (Settings → Appearance)
   apply)    render; reload_all ;;
   list)     list_themes ;;
   current)  echo "$THEME" ;;
   --menu|"") menu ;;
-  -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
   *)        theme_file "$1" >/dev/null && exec "$0" set "$1"; echo "Unknown command/theme: $1" >&2; exit 1 ;;
 esac

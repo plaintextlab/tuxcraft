@@ -103,16 +103,19 @@ class Item:
     kind: header | toggle | choice | step | action | info | entry (a file / app in a list)"""
 
     def __init__(self, label, kind="action", value=None, desc=None, options=None, on=None,
-                 icon="", danger=False, swatch=None, data=None, disabled=False):
+                 icon="", danger=False, swatch=None, data=None, disabled=False, inc=1, fmt=None):
         self.label, self.kind, self.value, self.desc = label, kind, value, desc
         self.options, self.on, self.icon, self.danger = options, on, icon, danger
         self.swatch, self.data, self.disabled = swatch, data, disabled
+        self.inc, self.fmt = inc, fmt   # a step: how much one click changes, and how it reads (fmt(n))
 
     @property
     def selectable(self):
         return self.kind not in ("header", "info") and not self.disabled
 
     def value_text(self):
+        if self.kind == "step" and self.fmt and self.value is not None:
+            return self.fmt(self.value)
         if self.kind == "choice":
             for o in self.options or []:
                 if o[0] == self.value:
@@ -1060,10 +1063,10 @@ class AppearancePage(Page):
                             ("glass", "Glass  —  rounded, see-through and frosted")],
                    on=lambda v: a.job(f"Switching to the {v} look", ["tux-theme", "style", v], f"Look: {v}"),
                    desc="Hyprland: windows, bar, menus, notifications and the lock screen."),
-              Item("Animations", "choice", value=state_get("ANIM", "tux") or "tux", icon="󰄄",
+              Item("Animations", "choice", value=state_get("ANIM", "smooth") or "smooth", icon="󰄄",
                    options=self.anims,
                    on=lambda v: a.job("Changing the animations", ["tux-theme", "anim", v], f"Animations: {v}")),
-              Item("Text", "header")]
+              ] + self.look_items() + [Item("Text", "header")]
         fk = next((k for k, fam, _ in self.fonts if fam == font), font)
         it.append(Item("Font", "choice", value=fk, icon="󰛖",
                        options=[(k, f"{fam}  —  {d}") for k, fam, d in self.fonts] or [(font, font)],
@@ -1085,6 +1088,80 @@ class AppearancePage(Page):
         if X11:
             it.append(Item("Compositor (shadows, blur, see-through)", "toggle", value=self.picom_on, icon="󰹑", on=self.picom))
         return it
+
+    # ---- the look, tuned: Hyprland reads these from the state file at once (hyprland.lua), the
+    # bar comes from templates (tux-theme refresh). Each look keeps its own (GLASS_..., DWM_...).
+    LOOK_DEFAULTS = {
+        "dwm":   dict(ROUNDING=0, BORDER=2, GAPS_IN=4, GAPS_OUT=8, OPACITY=100, OPACITY_INACTIVE=95,
+                      BLUR=8, SHADOW=20, BAR_RADIUS=0, BAR_OPACITY=100, BAR_BLOCKS=0),
+        "glass": dict(ROUNDING=12, BORDER=2, GAPS_IN=5, GAPS_OUT=12, OPACITY=94, OPACITY_INACTIVE=84,
+                      BLUR=10, SHADOW=28, BAR_RADIUS=12, BAR_OPACITY=25, BAR_BLOCKS=72),
+    }
+
+    def look_items(self):
+        style = state_get("STYLE", "dwm") or "dwm"
+        d = self.LOOK_DEFAULTS.get(style, self.LOOK_DEFAULTS["dwm"])
+        p = style.upper() + "_"
+
+        def val(key, default):
+            v = state_get(key, "")
+            return int(v) if re.fullmatch(r"-?\d+", v or "") else default
+
+        def step(label, key, lo, hi, icon, inc=1, unit=" px", apply=None, desc=None, default=None):
+            full = key if default is not None else p + key
+            return Item(label, "step", value=val(full, d.get(key, 0) if default is None else default),
+                        icon=icon, inc=inc, fmt=lambda n, u=unit: f"{n}{u}" if n or key not in ("BLUR", "ANIM_BOUNCE") else "off",
+                        data=(full, lo, hi, apply or (lambda n: self.hypr_reload())), desc=desc)
+
+        bar = lambda n: self.app.job("Changing the bar", ["tux-theme", "refresh"], "Bar changed")
+        it = [Item(f"Windows ({style} look)", "header"),
+              step("Corner roundness", "ROUNDING", 0, 30, "󰢡", desc="Changes show at once. Each look keeps its own."),
+              step("Border width", "BORDER", 0, 8, "󰢡"),
+              step("Gap between windows", "GAPS_IN", 0, 30, "󰕰"),
+              step("Gap to the screen edge", "GAPS_OUT", 0, 60, "󰕰", inc=2),
+              step("Focused window opacity", "OPACITY", 50, 100, "󰘕", inc=2, unit=" %"),
+              step("Other windows opacity", "OPACITY_INACTIVE", 30, 100, "󰘕", inc=2, unit=" %"),
+              step("Blur behind see-through", "BLUR", 0, 20, "󰂵", unit=""),
+              step("Shadow", "SHADOW", 0, 60, "󰘔", inc=2),
+              Item("Animation tuning", "header"),
+              step("Animation speed", "ANIM_SPEED", 30, 300, "󰄄", inc=10, unit=" %", default=100,
+                   desc="100 % = the preset as it is; higher is faster."),
+              step("Overshoot (bounce)", "ANIM_BOUNCE", 0, 300, "󰄄", inc=10, unit=" %", default=100,
+                   desc="How far windows and menus swing past the end before they settle. 0 = none."),
+              Item("Wobbly windows while dragging", "toggle", icon="󰄄",
+                   value=(state_get("WOBBLE", "") or "on") != "off", on=self.wobble,
+                   desc="Hyprland 0.57 and newer."),
+              Item("Bar", "header"),
+              Item("Position", "choice", value=state_get("BAR_POSITION", "top") or "top", icon="󰕮",
+                   options=[("top", "Top"), ("bottom", "Bottom")],
+                   on=lambda v: (state_set("BAR_POSITION", v), bar(0))),
+              step("Height", "BAR_HEIGHT", 20, 56, "󰕮", inc=2, default=30, apply=bar),
+              step("Text size", "BAR_FONT_SIZE", 8, 24, "󰛂", unit=" pt", apply=bar,
+                   default=int(state_get("FONT_SIZE", "12") or 12)),
+              step("Block roundness", "BAR_RADIUS", 0, 20, "󰢡", apply=bar),
+              step("Bar background", "BAR_OPACITY", 0, 100, "󰘕", inc=5, unit=" %", apply=bar,
+                   desc="0 % = fully see-through, 100 % = solid.")]
+        if style == "glass":
+            it.append(step("Block background", "BAR_BLOCKS", 0, 100, "󰘕", inc=5, unit=" %", apply=bar))
+        it.append(Item("Reset these to the look's own", "action", icon="󰑓", on=self.reset_look))
+        return it
+
+    def hypr_reload(self):
+        if HYPR:
+            sh(["hyprctl", "reload"])
+        self.app.toast("Applied")
+
+    def wobble(self, on):
+        state_set("WOBBLE", "on" if on else "off")
+        self.hypr_reload()
+
+    def reset_look(self):
+        p = (state_get("STYLE", "dwm") or "dwm").upper() + "_"
+        for k in self.LOOK_DEFAULTS["dwm"]:
+            state_set(p + k, "")
+        for k in ("ANIM_SPEED", "ANIM_BOUNCE", "WOBBLE", "BAR_POSITION", "BAR_HEIGHT", "BAR_FONT_SIZE"):
+            state_set(k, "")
+        self.app.job("Back to the look's own", ["tux-theme", "refresh"], "Reset")
 
     def set_cursor(self, v):
         state_set("CURSOR", v)
@@ -2723,7 +2800,7 @@ class Settings(T.App):
         if it.kind != "step" or not it.data:
             return
         key, lo, hi, apply = it.data[:4]
-        n = max(lo, min(hi, int(it.value) + d))
+        n = max(lo, min(hi, int(it.value) + d * (it.inc or 1)))
         if n != it.value and len(it.data) > 4:   # a form value (VM memory, cores …): just remember it
             it.data[4][key] = n
             it.value = n

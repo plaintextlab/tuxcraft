@@ -70,31 +70,75 @@ end
 local vmaj, vmin = hypr_version()
 local new57 = vmaj > 0 or vmin >= 57
 
--- Helpers for the animation presets (anim.lua) and the style (style.lua), both from tux-theme.
-tux = { new57 = new57 }
-function tux.curve(name, x1, y1, x2, y2)
-    hl.curve(name, { type = "bezier", points = { {x1, y1}, {x2, y2} } })
+-- Your tweaks from Settings → Appearance, read from tuxcraft's state file (KEY="value" lines):
+-- each look's own corners, gaps, see-through, blur (GLASS_ROUNDING, DWM_GAPS_OUT, ...), and for
+-- every preset ANIM_SPEED (%), ANIM_BOUNCE (% of the preset's overshoot), WOBBLE (on/off).
+-- Settings saves them and reloads Hyprland, so a change shows at once.
+local state = {}
+do
+    local f = io.open((os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")) .. "/tuxcraft/state")
+    if f then
+        for line in f:lines() do
+            local k, v = line:match("^([%w_]+)=\"?([^\"]*)\"?%s*$")
+            if k then state[k] = v end
+        end
+        f:close()
+    end
 end
-function tux.anim(leaf, speed, curve, style)
-    local a = { leaf = leaf, enabled = true, speed = speed, style = style }
+local function num(key)   -- a number from the state file, or nil when unset or not a number
+    local v = tonumber(state[key] or "")
+    return v
+end
+
+-- Helpers for the animation presets (anim.lua) and the style (style.lua), both from tux-theme.
+tux = { new57 = new57, state = state }
+local speed  = (num("ANIM_SPEED") or 100) / 100    -- 200 = twice as fast
+local bounce = (num("ANIM_BOUNCE") or 100) / 100   -- 0 = no overshoot, 200 = twice as much
+function tux.curve(name, x1, y1, x2, y2)
+    -- An overshoot is the part of a point past 0..1; ANIM_BOUNCE scales it.
+    local function b(y) if y > 1 then return 1 + (y - 1) * bounce elseif y < 0 then return y * bounce end return y end
+    hl.curve(name, { type = "bezier", points = { {x1, b(y1)}, {x2, b(y2)} } })
+end
+function tux.anim(leaf, s, curve, style)
+    -- s is a duration (tenths of a second); a faster ANIM_SPEED makes it shorter.
+    local a = { leaf = leaf, enabled = true, speed = math.max(0.5, s / math.max(speed, 0.1)), style = style }
     a[new57 and "curve" or "bezier"] = curve
     hl.animation(a)
 end
 -- Wobbly windows (Compiz style) while a window moves or resizes: built into Hyprland 0.57 and
--- newer; older ones do not know the setting (a config error), so only there.
+-- newer; older ones do not know the setting (a config error), so only there. WOBBLE=on/off in
+-- the state file (Settings) wins over the preset's choice.
 -- Calmer: lower intensity; jellier: lower stiffness.
 function tux.wobble(on)
     if not new57 then return end
+    if state.WOBBLE == "on" then on = true elseif state.WOBBLE == "off" then on = false end
     hl.config({ decoration = { wobble = {
         enabled = on, mesh = 16, stiffness = 160, damping = 10, mass = 1, intensity = 0.6,
     } } })
 end
 tux.wobble(true)
 
--- Animations: ~/.config/hypr/anim.lua, a preset picked with "tux-theme anim" (tux, snappy,
--- smooth, md3, off). Look (square dwm or rounded glass): style.lua, "tux-theme style".
+-- Animations: ~/.config/hypr/anim.lua, a preset picked with "tux-theme anim" (smooth, tux, snappy,
+-- md3, off). Look (square dwm or rounded glass): style.lua, "tux-theme style".
 pcall(require, "anim")
 pcall(require, "style")
+
+-- Then the tweaks for this look (Settings → Appearance), over what style.lua set.
+do
+    local p = (state.STYLE ~= "" and state.STYLE or "dwm"):upper() .. "_"
+    local general, deco = {}, {}
+    general.gaps_in, general.gaps_out = num(p .. "GAPS_IN"), num(p .. "GAPS_OUT")
+    general.border_size = num(p .. "BORDER")
+    deco.rounding = num(p .. "ROUNDING")
+    if num(p .. "OPACITY") then deco.active_opacity = num(p .. "OPACITY") / 100 end
+    if num(p .. "OPACITY_INACTIVE") then deco.inactive_opacity = num(p .. "OPACITY_INACTIVE") / 100 end
+    local blur = num(p .. "BLUR")
+    if blur then deco.blur = { enabled = blur > 0, size = math.max(blur, 1) } end
+    local shadow = num(p .. "SHADOW")
+    if shadow then deco.shadow = { enabled = shadow > 0, range = math.max(shadow, 1) } end
+    if next(general) then hl.config({ general = general }) end
+    if next(deco) then hl.config({ decoration = deco }) end
+end
 
 -- Touchpad: 4 fingers left / right = next / previous workspace (2 and 3 fingers stay with the apps).
 hl.gesture({ fingers = 4, direction = "horizontal", action = "workspace" })

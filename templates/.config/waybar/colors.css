@@ -15,4 +15,4 @@
 @define-color cyan {{cyan}};
 @define-color blue {{blue}};
 @define-color magenta {{magenta}};
-* { font-family: "{{term_font}}", "Symbols Nerd Font Mono"; font-size: {{font_size}}pt; }
+* { font-family: "{{term_font}}", "Symbols Nerd Font Mono"; font-size: {{bar_font_size}}pt; }

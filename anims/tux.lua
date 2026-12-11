@@ -1,4 +1,4 @@
--- Preset: springy open, gliding tiles, wobbly dragging (the default)
+-- Preset: springy open, gliding tiles, wobbly dragging
 -- An animation preset for Hyprland, copied to ~/.config/hypr/anim.lua by "tux-theme anim".
 -- tux.curve / tux.anim / tux.wobble: hyprland.lua. Your own preset: ~/.config/tuxcraft/anims/.
 tux.curve("tux",    0.05, 0.9,  0.1,  1.05)   -- a little overshoot

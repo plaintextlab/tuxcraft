@@ -345,9 +345,12 @@ and the TTY. Switch with **Super+Ctrl+T** or `tux-theme set nord`.
 **Two looks in Hyprland:** `tux-theme style dwm` (square, flat, solid: the default) or
 `tux-theme style glass` (rounded corners, see-through frosted windows, a gradient border, a
 bar of pills, rounded menus and notifications, a big-clock lock screen). Any palette works with
-either. **Animation presets:** `tux-theme anim tux` (springy, the default), `snappy`, `smooth`,
+either. **Animation presets:** `tux-theme anim smooth` (slow and soft, the default), `tux` (springy), `snappy`,
 `md3` or `off`; your own in `~/.config/tuxcraft/anims/<name>.lua`. Both are also in the
-Super+Ctrl+T menu and in Settings → Appearance.
+Super+Ctrl+T menu and in Settings → Appearance, which also tunes them live: corner roundness,
+borders, gaps, window see-through, blur and shadow (each look keeps its own), animation speed,
+overshoot and wobble on top of any preset, and the bar: top or bottom, height, text size, block
+roundness and how see-through it is.
 
 **Wallpapers per theme:** `~/Pictures/Wallpapers/<theme>/` (gruvbox, nord, …) holds four photos
 for each theme, from Wikimedia Commons and colour-graded toward its palette (authors and licences:

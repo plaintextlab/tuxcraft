@@ -5,8 +5,8 @@
 // Blocks with nothing to show (no player, no battery, ...) hide themselves.
 {
   "layer": "top",
-  "position": "top",
-  "height": 30,
+  // Position and height: bar.jsonc (Settings → Appearance → Bar).
+  "include": ["~/.config/waybar/bar.jsonc"],
   "spacing": 0,
   "modules-left": [
     "hyprland/workspaces",
