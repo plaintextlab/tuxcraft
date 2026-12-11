@@ -4,6 +4,8 @@
 #   tux-theme set <name>      switch theme
 #   tux-theme apply           re-render configs from the current state (after editing a palette)
 #   tux-theme list | current
+#   tux-theme style [dwm|glass]   the look: square and flat (dwm) or rounded and see-through (glass)
+#   tux-theme anim [name]         animation preset: tux, snappy, smooth, md3, off (no name: menu)
 # Custom palettes: drop a <name>.theme file in ~/.config/tuxcraft/themes/ (copy one from
 # /usr/share/tuxcraft/themes/ as a starting point).
 # "wal" = colours made from the wallpaper (tux-wal, like pywal); picking a wallpaper switches to
@@ -15,7 +17,7 @@ CONF="$HOME/.config/tuxcraft"
 STATE="$CONF/state"
 
 THEME=gruvbox FONT="JetBrainsMono Nerd Font" TERM_FONT="JetBrainsMono Nerd Font"
-FONT_SIZE=11 TERM_FONT_SIZE=12 WALLPAPER=theme BROWSER=firefox
+FONT_SIZE=11 TERM_FONT_SIZE=12 WALLPAPER=theme BROWSER=firefox STYLE=dwm ANIM=tux
 # shellcheck source=/dev/null
 [[ -f $STATE ]] && . "$STATE"
 
@@ -28,6 +30,17 @@ theme_file() {
 list_themes() {
   { ls "$SHARE/themes" "$CONF/themes" 2>/dev/null || true; echo wal.theme; } | sed -n 's/\.theme$//p' | sort -u
 }
+
+# Looks (styles/<name>/: files rendered over the templates) and animation presets
+# (anims/<name>.lua; your own go in ~/.config/tuxcraft/anims/).
+list_styles() { ls "$SHARE/styles" 2>/dev/null; }
+anim_file() {
+  local f
+  for f in "$CONF/anims/$1.lua" "$SHARE/anims/$1.lua"; do [[ -f $f ]] && { echo "$f"; return 0; }; done
+  return 1
+}
+list_anims() { ls "$SHARE/anims" "$CONF/anims" 2>/dev/null | sed -n 's/\.lua$//p' | sort -u; }
+anim_desc() { sed -n 's/^-- Preset: //p' "$1" 2>/dev/null | head -1; }
 
 state_set() {  # state_set KEY VALUE
   mkdir -p "$CONF"; touch "$STATE"
@@ -52,7 +65,7 @@ render() {
     else
       gtk_theme=adw-gtk3-dark icon_theme=Papirus-Dark prefer_dark=1 color_scheme=prefer-dark
     fi
-    theme=$THEME theme_name=$name home=$HOME
+    theme=$THEME theme_name=$name home=$HOME style=$STYLE
     font=$FONT term_font=$TERM_FONT font_size=$FONT_SIZE term_font_size=$TERM_FONT_SIZE
     keys=(bg bg_dark bg_alt bg_hl fg fg_dim muted accent accent_fg red orange yellow green cyan blue magenta)
     for i in $(seq 0 15); do keys+=("color$i"); done
@@ -61,19 +74,28 @@ render() {
       printf 's|{{%s}}|%s|g\n' "$k" "$(esc "${!k}")"
       printf 's|{{%s_raw}}|%s|g\n' "$k" "$(esc "${!k#\#}")"
     done
-    for k in theme theme_name variant home font term_font font_size term_font_size gtk_theme icon_theme prefer_dark color_scheme papirus cursor_theme; do
+    for k in theme theme_name variant home font term_font font_size term_font_size gtk_theme icon_theme prefer_dark color_scheme papirus cursor_theme style; do
       printf 's|{{%s}}|%s|g\n' "$k" "$(esc "${!k}")"
     done
   ) >"$sedf"
 
-  local tpl rel out
-  while IFS= read -r -d '' tpl; do
-    rel=${tpl#"$SHARE/templates/"}
-    out="$HOME/$rel"
-    mkdir -p "$(dirname "$out")"
-    sed -f "$sedf" "$tpl" >"$out.tux-tmp" && mv "$out.tux-tmp" "$out"
-  done < <(find "$SHARE/templates" -type f -print0)
+  # The templates, then the look's own files over them (a file in both: the look's wins).
+  local dir tpl rel out
+  for dir in "$SHARE/templates" "$SHARE/styles/$STYLE"; do
+    [[ -d $dir ]] || continue
+    while IFS= read -r -d '' tpl; do
+      rel=${tpl#"$dir/"}
+      out="$HOME/$rel"
+      mkdir -p "$(dirname "$out")"
+      sed -f "$sedf" "$tpl" >"$out.tux-tmp" && mv "$out.tux-tmp" "$out"
+    done < <(find "$dir" -type f -print0)
+  done
   rm -f "$sedf"
+  # The animation preset (an unknown one: tux's own).
+  local af hy="$HOME/.config/hypr"
+  if af=$(anim_file "$ANIM") || af=$(anim_file tux); then
+    mkdir -p "$hy"; cp "$af" "$hy/anim.lua.tux-tmp" && mv "$hy/anim.lua.tux-tmp" "$hy/anim.lua"
+  fi
   # Apps in a distrobox (Claude Desktop from tux-debian, ...) look for adw-gtk3 in the box's own
   # /usr/share/themes, which lacks it, and fall back to plain GTK. ~/.themes is shared with every
   # box: link the host's theme there through /run/host (where boxes see the host). On the host the
@@ -114,7 +136,13 @@ reload_all() {
     # anyway, and waybar re-reads its style (colors.css).
     hyprctl reload >/dev/null 2>&1 || true
     hyprctl setcursor "${CURSOR_THEME:-Adwaita}" 24 >/dev/null 2>&1 || true
-    pkill -SIGUSR2 -x waybar 2>/dev/null || true
+    # A new font (tux-font sets TUX_RESTART_BAR): waybar keeps drawing with the old one after a
+    # style reload (digits even fell back to the emoji font), so it starts over instead.
+    if [[ -n ${TUX_RESTART_BAR:-} ]] && pgrep -u "$UID" -x waybar >/dev/null; then
+      pkill -u "$UID" -x waybar; sleep 0.5; setsid -f waybar >/dev/null 2>&1 </dev/null
+    else
+      pkill -SIGUSR2 -x waybar 2>/dev/null || true
+    fi
   elif pgrep -u "$UID" -x dwm >/dev/null; then
     # dwm follows the xrdb -merge above by itself (dwm.* colours at once; a new font restarts it
     # in place, windows keep their tags).
@@ -145,7 +173,7 @@ reload_all() {
   else
     sudo -n /usr/local/bin/tux-theme-system --palette "$THEME" <"$tf" >/dev/null 2>&1 || true
   fi
-  local msg; msg="$(. "$tf"; echo "$name") applied"
+  local msg; msg=${MSG:-"$(. "$tf"; echo "$name") applied"}
   ((ff_running)) && msg+=$'\n'"Restart Firefox to see it there"
   ((he_running)) && msg+=$'\n'"Restart Helium to see it there"
   notify-send -a tuxcraft "Theme" "$msg" 2>/dev/null || true
@@ -154,9 +182,28 @@ reload_all() {
 menu() {
   local cur choice
   cur=$THEME
-  choice=$(list_themes | sed "s/^wal\$/wal  (colours from the wallpaper)/; s/^\($cur\)\( .*\)\{0,1\}\$/\1\2  (current)/" | tux-menu "theme") || exit 0
-  choice=${choice%% *}
-  [[ -n $choice ]] && "$0" set "$choice"
+  choice=$( { list_themes | sed "s/^wal\$/wal  (colours from the wallpaper)/; s/^\($cur\)\( .*\)\{0,1\}\$/\1\2  (current)/"
+              echo "› look: $STYLE"; echo "› animations: $ANIM"; } | tux-menu "theme") || exit 0
+  case $choice in
+    "› look"*)       style_menu ;;
+    "› animations"*) anim_menu ;;
+    *) choice=${choice%% *}; [[ -n $choice ]] && "$0" set "$choice" ;;
+  esac
+}
+
+style_menu() {
+  local choice
+  choice=$(printf '%s\n' "dwm    square, flat and solid" "glass  rounded, see-through and frosted" |
+           sed "s/^\($STYLE .*\)\$/\1  (current)/" | tux-menu "look") || exit 0
+  [[ -n $choice ]] && "$0" style "${choice%% *}"
+}
+
+anim_menu() {
+  local choice a
+  choice=$(for a in $(list_anims); do
+             printf '%-7s %s%s\n' "$a" "$(anim_desc "$(anim_file "$a")")" "$([[ $a == "$ANIM" ]] && echo "  (current)")"
+           done | tux-menu "animations") || exit 0
+  [[ -n $choice ]] && "$0" anim "${choice%% *}"
 }
 
 case ${1:-} in
@@ -167,10 +214,18 @@ case ${1:-} in
             fi
             theme_file "${2:?theme name}" >/dev/null || { echo "Unknown theme '$2'. Try: tux-theme list" >&2; exit 1; }
             THEME=$2; state_set THEME "$2"; THEME_CHANGED=1; render; reload_all ;;
+  style)    [[ -z ${2:-} ]] && { style_menu; exit 0; }
+            [[ -d $SHARE/styles/$2 ]] || { echo "Unknown look '$2'. Try: $(list_styles | tr '\n' ' ')" >&2; exit 1; }
+            STYLE=$2; state_set STYLE "$2"; MSG="Look: $2"; render; reload_all ;;
+  anim)     [[ -z ${2:-} ]] && { anim_menu; exit 0; }
+            anim_file "$2" >/dev/null || { echo "Unknown preset '$2'. Try: $(list_anims | tr '\n' ' ')" >&2; exit 1; }
+            ANIM=$2; state_set ANIM "$2"; MSG="Animations: $2"; render; reload_all ;;
+  styles)   list_styles ;;
+  anims)    list_anims ;;
   apply)    render; reload_all ;;
   list)     list_themes ;;
   current)  echo "$THEME" ;;
   --menu|"") menu ;;
-  -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
   *)        theme_file "$1" >/dev/null && exec "$0" set "$1"; echo "Unknown command/theme: $1" >&2; exit 1 ;;
 esac

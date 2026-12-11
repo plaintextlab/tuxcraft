@@ -125,6 +125,8 @@ case $session in
     # Show desktop at the right end of waybar (hover: peek, click: show the desktop).
     command -v tux-showdesktop >/dev/null && { pgrep -u "$UID" -f 'tux-showdesktop strip' >/dev/null || { sleep 1; tux-showdesktop strip; } & }
     once wl-paste --watch cliphist store
+    # A workspace with one window: that window gets the focus (tux-hypr autofocus).
+    tux-hypr autofocus &   # exits at once if one runs
     # hypridle (lock after IDLE_LOCK_MIN, screens off 5 min later), paused while media plays.
     (( idle > 0 )) && tux-awake start
     ;;

@@ -342,6 +342,13 @@ GTK 3 (adw-gtk3), GTK 4/libadwaita, **Qt 5/6 (qt5ct/qt6ct, Fusion + the same pal
 GTK apps match)**, btop, micro, starship, fzf, zathura, hyprlock, the wallpaper, the login screen
 and the TTY. Switch with **Super+Ctrl+T** or `tux-theme set nord`.
 
+**Two looks in Hyprland:** `tux-theme style dwm` (square, flat, solid: the default) or
+`tux-theme style glass` (rounded corners, see-through frosted windows, a gradient border, a
+bar of pills, rounded menus and notifications, a big-clock lock screen). Any palette works with
+either. **Animation presets:** `tux-theme anim tux` (springy, the default), `snappy`, `smooth`,
+`md3` or `off`; your own in `~/.config/tuxcraft/anims/<name>.lua`. Both are also in the
+Super+Ctrl+T menu and in Settings → Appearance.
+
 **Wallpapers per theme:** `~/Pictures/Wallpapers/<theme>/` (gruvbox, nord, …) holds four photos
 for each theme, from Wikimedia Commons and colour-graded toward its palette (authors and licences:
 [`assets/wallpapers/CREDITS.md`](assets/wallpapers/CREDITS.md)). Switching theme puts up one of
@@ -397,6 +404,7 @@ edit the colours, `tux-theme set <name>`.
 | Fallback kernel | Arch installs `linux` **and** `linux-lts` |
 | Debian | security updates install themselves; everything else waits for `sysup` |
 | Off-disk backups | `tux-backup` → incremental `btrfs send` to an external btrfs drive (rsync for other filesystems) |
+| Games across a reinstall | `tux-gamebackup` (Settings → Games backup) keeps Lutris and Steam as you set them up: every game's exe, wine prefix and wine version, Steam libraries, non-Steam shortcuts, Proton choices, launch options, artwork and menu entries, plus (by choice) the wine prefixes / Proton data in your home folder and the Wine / Proton builds. Game files stay on their drive. After a restore it finds games whose drive now mounts somewhere else and points the settings there, so nothing has to be picked again |
 | Shutdown guard | logout / reboot / shutdown from the power menu first lists what would be lost (DaVinci Resolve, OBS recording, unsaved windows, file copies, package updates, VMs, downloads …) and asks; Cancel is the default. Edit the list: Settings → Privacy & security → *Ask before shutting down*, or `~/.config/tuxcraft/power-guard.conf` |
 | `rm` | aliased to `trash-put` in the shell (`rmf` for the real thing) |
 
@@ -452,7 +460,7 @@ is the fallback when rofi is missing.
   is not in Void's repos, so the installer adds the [blackhole-vl](https://github.com/Event-Horizon-VL/blackhole-vl)
   repository (`/etc/xbps.d/20-tuxcraft-hyprland.conf`), the one Hyprland's own wiki points to.
 - **Config:** `~/.config/hypr/hyprland.lua` (tuxcraft's; an update replaces it, your old one is
-  kept in `~/.local/state/tuxcraft/backup-<date>/`), `theme.lua` (from `tux-theme`), `input.lua`
+  kept in `~/.local/state/tuxcraft/backup-<date>/`), `theme.lua`, `style.lua`, `anim.lua` (from `tux-theme`), `input.lua`
   (keyboard layout). **Your own settings** go in `~/.config/hypr/local.d/*.lua`: never
   overwritten, loaded last so they win (monitors: `hl.monitor({ output = "DP-1", mode = "2560x1440@144" })`).
   Hyprland reloads the config by itself when a file changes; Super+Shift+R does it by hand.
@@ -531,6 +539,7 @@ is about as safe as sudo without a password.
 | `tux-desktop on\|off\|send FILE…\|arrange` | desktop icons: turn them on or off, put shortcuts on the desktop, line them up (Settings → Desktop icons) |
 | `tux-showdesktop [toggle]\|peek on\|off` | Show desktop, like the button at the right end of the bar: hide the windows or bring them back; peek through them |
 | `tux-backup [mountpoint]` | backup to an external drive |
+| `tux-gamebackup backup [--prefixes] [--runners] [DIR]\|restore FILE\|check\|fix\|remap OLD NEW` | Lutris and Steam set-ups that survive a reinstall (Settings → Games backup). Backups go next to your games by default (a drive a reinstall leaves alone), newest 5 kept, readable only by you (Steam's login token is in them). `restore` keeps the settings it replaces in `~/.local/state/tuxcraft/gamebackup`; `fix` finds moved game folders on the mounted drives; `remap` changes a path start everywhere by hand |
 | `tux-watch CMD` | start a big program (`tux-watch steam`) with everything it prints shown live in a terminal window: errors in red, warnings in yellow, and how it ended (exit code or crash signal). The program runs on its own, so close the window any time and it keeps running. Saved under `~/.local/state/tuxcraft/watch` (last 20); `tux-watch --last` shows the newest again, `--here` watches in the current terminal |
 | `tux-display [mirror\|extend\|tv\|laptop\|audio\|status]` | external screens in dwm: a TV or monitor plugged in is mirrored by itself (started at login; `EXTERNAL_DISPLAY=extend` or `tv` in `~/.config/tuxcraft/state` picks another default), unplugging goes back to the laptop panel. If the TV lacks the laptop's resolution, the picture is scaled to fill it. Sound follows: the TV's HDMI sound becomes the output (playing streams move along) and the previous output comes back when it is unplugged; `EXTERNAL_AUDIO=off` leaves sound alone, `tux-display audio [on\|off]` switches now. Watches X's RandR events (`xev`), or asks X every 2 s without it |
 | `tux-recent files\|apps` | menus behind Super+Z / Super+Shift+Z. Files come from the list GTK apps keep (`~/.local/share/recently-used.xbel`: Thunar, LibreOffice, Mousepad, file dialogs, browser downloads) plus what mpv plays; programs are recorded by `tux-recent watch` (started at login) whenever a window opens, for every app with a launcher |

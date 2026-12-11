@@ -3,6 +3,7 @@
 #   tux-hypr dispatch 'LUA'      run a dispatcher, e.g. tux-hypr dispatch 'hl.dsp.focus({ workspace = "3" })'
 #   tux-hypr workspace NAME      go to a workspace
 #   tux-hypr events              Hyprland's event stream, one "EVENT>>DATA" line each (until logout)
+#   tux-hypr autofocus           keep the focus on the only window of a workspace (autostart)
 #   tux-hypr windows             window switcher (Super+O): every open window, pick one to go there
 #   tux-hypr layout              layout menu (Super+Ctrl+L): dwindle, master, scrolling
 #   tux-hypr floatall            float / tile every window on this workspace (Super+Alt+Space)
@@ -82,7 +83,36 @@ pin() {
   fi
 }
 
+# A workspace with one window: that window has the focus. Hyprland leaves the focus empty when a
+# window opens on an empty workspace with the pointer elsewhere, when you
+# come to a workspace with the pointer off the window, or when the window you were in closes or
+# moves away and the one left is not under the pointer. Runs for the session (autostart).
+autofocus() {
+  local line ws addr
+  while IFS= read -r line; do
+    case ${line%%>>*} in
+      openwindow|workspacev2|closewindow|movewindowv2|focusedmonv2|activewindowv2) ;;
+      *) continue ;;
+    esac
+    # activewindowv2 with an address is a window getting the focus: nothing to do.
+    [[ $line == 'activewindowv2>>'?* ]] && continue
+    ws=$(hyprctl -j activeworkspace 2>/dev/null) || continue
+    [[ $(jq -r '.windows' <<<"$ws") == 1 ]] || continue
+    # Already in a window of this workspace (or a pinned one): leave it.
+    [[ $(hyprctl -j activewindow 2>/dev/null | jq -r --argjson id "$(jq '.id' <<<"$ws")" \
+         'if .address == null then "none" elif .workspace.id == $id or .pinned then "ok" else "away" end') == ok ]] && continue
+    addr=$(hyprctl -j clients 2>/dev/null | jq -r --argjson id "$(jq '.id' <<<"$ws")" \
+           'first(.[] | select(.workspace.id == $id and .mapped != false and .hidden != true)) | .address')
+    [[ -n $addr && $addr != null ]] && dispatch "hl.dsp.focus({ window = $(lua_str "address:$addr") })"
+  done < <(events)
+}
+
 case ${1:-} in
+  autofocus) # One per session. A PID file, not pgrep: that also sees distrobox's wrappers of it.
+             pidf="${XDG_RUNTIME_DIR:-/tmp}/tux-hypr-autofocus.pid"
+             read -r old <"$pidf" 2>/dev/null &&
+               [[ $(tr '\0' ' ' <"/proc/$old/cmdline" 2>/dev/null) == "bash "*"tux-hypr autofocus"* ]] && exit 0
+             echo $$ >"$pidf"; autofocus ;;
   dispatch)  shift; [[ $# -gt 0 ]] || die "dispatch: what?"; dispatch "$*" ;;
   workspace) dispatch "hl.dsp.focus({ workspace = $(lua_str "${2:?workspace name}") })" ;;
   events)    events ;;
@@ -92,5 +122,5 @@ case ${1:-} in
   pin)       pin ;;
   quit)      if command -v hyprshutdown >/dev/null; then exec hyprshutdown; else dispatch 'hl.dsp.exit()'; fi ;;
   reload)    hyprctl reload >/dev/null ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

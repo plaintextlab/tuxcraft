@@ -31,3 +31,4 @@ element-text { text-color: inherit; background-color: transparent; vertical-alig
 mode-switcher { spacing: 0; }
 button      { padding: 8px; background-color: @bg-alt; text-color: @fg-dim; }
 button selected { background-color: @bg-sel; text-color: @accent; }
+@import "~/.config/rofi/style.rasi"

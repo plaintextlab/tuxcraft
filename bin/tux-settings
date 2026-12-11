@@ -1014,6 +1014,22 @@ class AppearancePage(Page):
         self.picom_on = bool(sh(["pgrep", "-u", str(os.getuid()), "-x", "picom"]).strip()) if X11 else False
         self.themes = theme_files()
         self.swatches = {k: theme_swatch(v) for k, v in self.themes.items()}
+        # Animation presets, with the "-- Preset: ..." line each one starts with.
+        self.anims = []
+        for d in (os.path.join(HOME, ".config/tuxcraft/anims"), share_path("anims")):
+            for f in sorted(glob.glob(os.path.join(d, "*.lua"))):
+                n = os.path.basename(f)[:-4]
+                if any(n == k for k, _ in self.anims):
+                    continue
+                try:
+                    with open(f) as fh:
+                        first = fh.readline()
+                except OSError:
+                    first = ""
+                desc = first[len("-- Preset: "):].strip() if first.startswith("-- Preset: ") else ""
+                self.anims.append((n, f"{n}  —  {desc}" if desc else n))
+        if not self.anims:
+            self.anims = [("tux", "tux")]
         self.fonts = []
         for line in sh(["tux-font", "list"]).splitlines():
             mm = re.match(r"(\S+)\s+(.+?)\s{2,}(.*)", line)
@@ -1039,6 +1055,14 @@ class AppearancePage(Page):
                    on=lambda v: a.job(f"Switching to {v}", ["tux-theme", "set", v], f"Theme: {v}"),
                    swatch=self.swatches.get(cur_theme, []),
                    desc="Every app switches together. Super+Ctrl+T does the same from anywhere."),
+              Item("Look", "choice", value=state_get("STYLE", "dwm") or "dwm", icon="󰕮",
+                   options=[("dwm", "dwm  —  square, flat and solid"),
+                            ("glass", "Glass  —  rounded, see-through and frosted")],
+                   on=lambda v: a.job(f"Switching to the {v} look", ["tux-theme", "style", v], f"Look: {v}"),
+                   desc="Hyprland: windows, bar, menus, notifications and the lock screen."),
+              Item("Animations", "choice", value=state_get("ANIM", "tux") or "tux", icon="󰄄",
+                   options=self.anims,
+                   on=lambda v: a.job("Changing the animations", ["tux-theme", "anim", v], f"Animations: {v}")),
               Item("Text", "header")]
         fk = next((k for k, fam, _ in self.fonts if fam == font), font)
         it.append(Item("Font", "choice", value=fk, icon="󰛖",
