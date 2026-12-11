@@ -1,0 +1,458 @@
+#!/usr/bin/env bash
+# tux-gamebackup — keep your Lutris and Steam set-ups across a reinstall: the game list, each
+# game's settings (exe, wine prefix, wine version, launch options), Steam's libraries, non-Steam
+# shortcuts, Proton choices, artwork and menu entries. Game files themselves are not copied:
+# they stay on their drive, and the restored settings point at them again.
+#   tux-gamebackup backup [--prefixes] [--runners] [DIR]   pack it into DIR (default: next to your games)
+#   tux-gamebackup restore ARCHIVE [--yes]                 put it back (Steam and Lutris closed)
+#   tux-gamebackup check                                   paths the settings point at that are missing
+#   tux-gamebackup fix [--yes]                             find moved game folders on the mounted drives
+#   tux-gamebackup remap OLD NEW                           change a path start everywhere (drive moved)
+#   tux-gamebackup list [DIR]                              backups in DIR, newest first
+#   tux-gamebackup info                                    what there is to back up (for Settings)
+# --prefixes adds the wine prefixes / Proton compatdata inside your home folder (saves, installed
+# fixes); --runners adds the downloaded Wine / Proton builds. Prefixes and libraries outside your
+# home folder are left alone: they are on another drive and survive a reinstall.
+# Keeps the newest $KEEP backups in DIR (default 5). Settings → Games backup does all of this.
+set -uo pipefail
+KEEP=${KEEP:-5}
+NOSAFETY=0
+MANIFEST=tux-gamebackup.manifest
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/tuxcraft/gamebackup
+have() { command -v "$1" >/dev/null 2>&1; }
+die() { echo "tux-gamebackup: $*" >&2; exit 1; }
+human() { numfmt --to=iec --suffix=B "${1:-0}" 2>/dev/null || echo "${1:-0} bytes"; }
+tilde() { local p=$1; [[ $p == "$HOME"* ]] && p="~${p#"$HOME"}"; echo "$p"; }
+inhome() { [[ $1 == "$HOME"/* ]]; }
+
+# ------------------------------------------------------------------ where things are
+
+lutris_dirs() {
+  local d
+  for d in "$HOME/.config/lutris" "$HOME/.local/share/lutris" \
+           "$HOME/.var/app/net.lutris.Lutris/config/lutris" "$HOME/.var/app/net.lutris.Lutris/data/lutris"; do
+    [[ -d $d && ! -L $d ]] && echo "$d"
+  done
+}
+
+steam_roots() {
+  local d seen=""
+  for d in "$HOME/.steam/root" "$HOME/.local/share/Steam" "$HOME/.steam/debian-installation" "$HOME/.steam/steam" \
+           "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam" "$HOME/.var/app/com.valvesoftware.Steam/data/Steam"; do
+    [[ -d $d ]] || continue
+    d=$(readlink -f "$d")
+    [[ -d $d/config || -d $d/userdata || -d $d/steamapps || -d $d/compatibilitytools.d ]] || continue
+    [[ " $seen " == *" $d "* ]] && continue
+    seen+=" $d"; echo "$d"
+  done
+}
+
+lutris_ymls() {
+  local d
+  while read -r d; do
+    find "$d" -maxdepth 2 -name '*.yml' -not -path '*/runtime/*' 2>/dev/null
+  done < <(lutris_dirs)
+}
+
+# An absolute path in a yml value:  key: /path  or  key: '/path'
+yml_paths() {   # [key-regex]
+  local key=${1:-[A-Za-z_]+}
+  lutris_ymls | while read -r f; do
+    sed -nE "s/^[[:space:]]*($key):[[:space:]]*['\"]?(\/[^'\"]*[^'\" ])['\"]?[[:space:]]*\$/\2/p" "$f"
+  done
+}
+
+sql() {   # DB QUERY — sqlite3, or Python's sqlite3 when the tool is not installed
+  if have sqlite3; then sqlite3 "$1" "$2" 2>/dev/null
+  elif have python3; then
+    python3 -c 'import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); r=c.execute(sys.argv[2]).fetchall(); c.commit()
+r and print("\n".join("|".join(map(str,x)) for x in r))' "$1" "$2" 2>/dev/null
+  else return 1
+  fi
+}
+
+pga_dbs() { lutris_dirs | while read -r d; do [[ -f $d/pga.db ]] && echo "$d/pga.db"; done; }
+lutris_game_count() {
+  local n=0 db c
+  for db in $(pga_dbs); do c=$(sql "$db" "select count(*) from games where installed=1"); n=$((n + ${c:-0})); done
+  ((n)) || n=$(lutris_ymls | grep -c '/games/')
+  echo "$n"
+}
+
+steam_libraries() {   # every library folder Steam knows
+  local r
+  steam_roots | while read -r r; do
+    echo "$r"
+    cat "$r/steamapps/libraryfolders.vdf" "$r/config/libraryfolders.vdf" 2>/dev/null |
+      sed -nE 's/^[[:space:]]*"path"[[:space:]]+"(.*)"[[:space:]]*$/\1/p' | sed 's/\\\\/\\/g'
+  done | awk '!s[$0]++'
+}
+
+shortcut_paths() {   # exe and start folder of non-Steam games (binary shortcuts.vdf)
+  local r
+  steam_roots | while read -r r; do
+    for f in "$r"/userdata/*/config/shortcuts.vdf; do
+      [[ -f $f ]] && grep -aoE '"/[^"]+"' "$f" | tr -d '"'
+    done
+  done
+}
+
+steam_shortcut_count() {
+  local r n=0 c
+  while read -r r; do
+    for f in "$r"/userdata/*/config/shortcuts.vdf; do
+      [[ -f $f ]] || continue
+      c=$(grep -aoi 'appname' "$f" | wc -l); n=$((n + c))
+    done
+  done < <(steam_roots)
+  echo "$n"
+}
+
+# Wine prefixes the games use, and Proton's compatdata in each library
+prefixes() {
+  { yml_paths prefix
+    for db in $(pga_dbs); do sql "$db" "select directory from games where installed=1 and runner='wine' and directory!=''"; done
+    steam_libraries | while read -r l; do [[ -d $l/steamapps/compatdata ]] && echo "$l/steamapps/compatdata"; done
+  } | awk 'NF && !s[$0]++'
+}
+
+runner_dirs() {
+  local d r
+  while read -r d; do
+    for r in "$d"/runners/*/; do [[ -d $r ]] && echo "${r%/}"; done
+  done < <(lutris_dirs)
+  while read -r r; do [[ -d $r/compatibilitytools.d ]] && echo "$r/compatibilitytools.d"; done < <(steam_roots)
+}
+
+menu_entries() {   # launchers Lutris and Steam made, on the menu and the desktop, and their icons
+  local desk
+  desk=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
+  for f in "$HOME"/.local/share/applications/*.desktop "$desk"/*.desktop; do
+    [[ -f $f ]] || continue
+    case $f in */net.lutris.*) echo "$f"; continue ;; esac
+    grep -qE 'steam://rungameid|lutris:rungameid|lutris:rungame' "$f" && echo "$f"
+  done
+  ls -d "$HOME"/.local/share/icons/hicolor/*/apps/{lutris_,steam_icon_}* 2>/dev/null
+}
+
+# Settings files (small): everything but builds and caches
+config_paths() {
+  local d e r
+  while read -r d; do
+    for e in "$d"/* "$d"/.[!.]*; do
+      [[ -e $e ]] || continue
+      case ${e##*/} in runtime|cache|runners|tmp) continue ;; esac
+      echo "$e"
+    done
+    for e in "$d"/runners/*; do [[ -f $e ]] && echo "$e"; done   # runner settings (wine.yml…)
+  done < <(lutris_dirs)
+  while read -r r; do
+    # not steamapps/appmanifest_*: games in the home folder are gone after a reinstall, and
+    # Steam finds the ones in other libraries by itself from libraryfolders.vdf
+    for e in config userdata steamapps/libraryfolders.vdf; do [[ -e $r/$e ]] && echo "$r/$e"; done
+  done < <(steam_roots)
+  for e in "$HOME/.steam/registry.vdf" "$HOME/.var/app/com.valvesoftware.Steam/.steam/registry.vdf"; do
+    [[ -f $e && ! -L $e ]] && echo "$e"
+  done
+  menu_entries
+}
+
+running() {   # Steam or Lutris open?
+  local p=""
+  pgrep -x steam >/dev/null 2>&1 && p+="Steam "
+  { pgrep -x lutris || pgrep -f "$LUTRIS_RE"; } >/dev/null 2>&1 && p+="Lutris "
+  echo "$p"
+}
+LUTRIS_RE='^[^ ]*python[0-9.]* [^ ]*bin/lutris( |$)'   # /usr/bin/python3 /usr/bin/lutris
+
+ensure_closed() {   # [--yes]
+  local p; p=$(running)
+  [[ -z $p ]] && return 0
+  echo "Open now: $p— they rewrite their settings when they close."
+  # closed only when asked to (--yes) or you say so; never behind your back
+  if [[ ${1:-} != --yes ]]; then
+    [[ -t 0 ]] || die "close Steam and Lutris first (or pass --yes to close them)"
+    read -r -p "Close them? [Y/n] " a
+    [[ ${a,,} == n* ]] && die "close Steam and Lutris first"
+  fi
+  [[ $p == *Steam* ]] && { steam -shutdown >/dev/null 2>&1 || flatpak kill com.valvesoftware.Steam 2>/dev/null; }
+  [[ $p == *Lutris* ]] && { pkill -x lutris; pkill -f "$LUTRIS_RE"; }
+  for _ in $(seq 30); do [[ -z $(running) ]] && return 0; sleep 1; done
+  die "Steam / Lutris did not close; close them and try again"
+}
+
+backup_dir_default() {
+  local p m root home
+  root=$(findmnt -no SOURCE / 2>/dev/null); home=$(findmnt -no SOURCE --target "$HOME" 2>/dev/null)
+  # next to the games: they live on a drive that a reinstall does not touch
+  while read -r p; do
+    [[ -e $p ]] || continue
+    m=$(findmnt -no TARGET --target "$p" 2>/dev/null) || continue
+    [[ -n $m && $m != / ]] || continue
+    s=$(findmnt -no SOURCE --target "$p")
+    [[ $s == "$root" || $s == "$home" ]] && continue
+    [[ -w $m ]] && { echo "$m/tuxcraft-backups/games"; return; }
+  done < <({ yml_paths exe; steam_libraries; } | grep -v "^$HOME/")
+  for m in $(findmnt -rn -o TARGET | grep -E "^/(run/media|media|mnt)/"); do
+    [[ -w $m ]] && { echo "$m/tuxcraft-backups/games"; return; }
+  done
+  echo "$HOME/Backups/games"
+}
+
+# ------------------------------------------------------------------ backup
+
+do_backup() {   # DEST PREFIXES(0/1) RUNNERS(0/1) QUIET(0/1)
+  local dest=$1 withp=$2 withr=$3 quiet=$4 host ts list tmp out ext comp=() prog=() n rc
+  host=$(hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || echo pc)
+  ts=$(date +%Y-%m-%d_%H%M%S)
+  mkdir -p "$dest" || die "cannot write to $dest"
+  tmp=$(mktemp -d)
+  list=$tmp/list
+
+  { config_paths
+    ((withp)) && prefixes
+    ((withr)) && runner_dirs
+  } | awk 'NF && !s[$0]++' > "$tmp/all"
+  # only what is inside the home folder; drop paths already inside another one
+  : > "$list"; : > "$tmp/outside"
+  sort "$tmp/all" | while read -r p; do
+    [[ -e $p ]] || continue
+    if ! inhome "$p"; then echo "$p" >> "$tmp/outside"; continue; fi
+    [[ -n ${last:-} && $p == "$last"/* ]] && continue
+    last=$p; echo "${p#"$HOME"/}" >> "$list"
+  done
+  n=$(wc -l < "$list")
+  ((n)) || { rm -rf "$tmp"; die "found no Lutris or Steam settings in $(tilde "$HOME")"; }
+
+  { echo "version=1"; echo "date=$(date -Iseconds)"; echo "host=$host"; echo "home=$HOME"
+    echo "parts=config$( ((withp)) && echo ' prefixes')$( ((withr)) && echo ' runners')"
+    echo "lutris_games=$(lutris_game_count)"
+    echo "steam=$(steam_roots | sed "s|^$HOME/||" | paste -sd' ')"
+  } > "$tmp/$MANIFEST"
+
+  if have zstd; then comp=(--use-compress-program="zstd -T0 -q"); ext=tar.zst
+  else comp=(-z); ext=tar.gz; fi
+  out="$dest/games-$host-$ts.$ext"
+  [[ -e $out ]] && out="$dest/games-$host-$ts-$$.$ext"
+  if ((!quiet)); then
+    local size; size=$(cd "$HOME" && tr '\n' '\0' < "$list" | du -scb --files0-from=- 2>/dev/null | tail -n1 | cut -f1)
+    echo "Backing up $n items ($(human "$size") before packing) to $(tilde "$out")"
+    if [[ -s $tmp/outside ]]; then
+      echo "Not in the backup (outside your home folder, so a reinstall leaves them alone):"
+      sed "s/^/    /" "$tmp/outside" | head -n 20
+    fi
+  fi
+  ((quiet)) || prog=(--checkpoint=20000 "--checkpoint-action=ttyout=  %T%*\r")
+  # Steam's config holds your login token: only you may read the backup
+  ( umask 077
+    tar -cf "$out.part" "${comp[@]}" "${prog[@]}" --warning=no-file-changed \
+        --exclude='*/htmlcache' --exclude='*/shadercache' \
+        -C "$tmp" "$MANIFEST" -C "$HOME" --verbatim-files-from -T "$list" )
+  rc=$?
+  rm -rf "$tmp"
+  # tar exit 1 = a file changed while it was read (Steam open): the backup is still good
+  ((rc > 1)) && { rm -f "$out.part"; die "packing failed (tar exit $rc)"; }
+  mv "$out.part" "$out"
+  ls -1t "$dest"/games-"$host"-*.tar.* 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r -d '\n' rm -f
+  ((quiet)) || { echo; echo "Done: $(tilde "$out") ($(human "$(stat -c %s "$out")"))"; }
+  return 0
+}
+
+cmd_backup() {
+  local withp=0 withr=0 dest=""
+  for a in "$@"; do
+    case $a in --prefixes) withp=1 ;; --runners) withr=1 ;; -*) die "unknown option $a" ;; *) dest=$a ;; esac
+  done
+  dest=${dest:-$(backup_dir_default)}
+  dest=${dest/#\~/$HOME}
+  [[ -n $(running) ]] && echo "Note: Steam or Lutris is open; settings changed since they started are saved when they close."
+  do_backup "$dest" "$withp" "$withr" 0
+  [[ $dest == "$HOME"/* ]] && echo "This folder is on the same disk as your home: copy the file to another drive before you reinstall."
+}
+
+safety_copy() {   # the current settings, before they are replaced
+  [[ -n $(config_paths | head -n1) ]] || return 0
+  ( KEEP=3; do_backup "$STATE_DIR" 0 0 1 ) >/dev/null 2>&1 &&
+    echo "The settings you had are kept in $(tilde "$STATE_DIR") (restore them the same way)."
+}
+
+# ------------------------------------------------------------------ restore
+
+manifest() { tar -xOf "$1" --occurrence=1 "$MANIFEST" 2>/dev/null; }
+
+cmd_restore() {
+  local a="" yes="" m oldhome
+  for x in "$@"; do case $x in --yes|-y) yes=--yes ;; *) a=$x ;; esac; done
+  [[ -n $a ]] || die "which backup? tux-gamebackup restore FILE"
+  a=${a/#\~/$HOME}
+  [[ -f $a ]] || die "no such file: $a"
+  m=$(manifest "$a") || true
+  [[ -n $m ]] || die "$(basename "$a") is not a games backup"
+  echo "$m" | grep -E '^(date|host|parts|lutris_games)=' | sed 's/^/  /'
+  if [[ -z $yes && -t 0 ]]; then
+    read -r -p "Restore it? Your current Lutris and Steam settings are replaced. [y/N] " r
+    [[ ${r,,} == y* ]] || exit 1
+  fi
+  ensure_closed $yes
+  safety_copy; NOSAFETY=1
+  echo "Restoring…"
+  tar -xpf "$a" -C "$HOME" --exclude="$MANIFEST" --checkpoint=20000 --checkpoint-action="ttyout=  %T%*\r" ||
+    die "unpacking failed"
+  oldhome=$(echo "$m" | sed -n 's/^home=//p')
+  if [[ -n $oldhome && $oldhome != "$HOME" ]]; then
+    echo "Your home folder was $oldhome; pointing the settings at $HOME."
+    remap "$oldhome" "$HOME" >/dev/null
+  fi
+  have update-desktop-database && update-desktop-database -q "$HOME/.local/share/applications" 2>/dev/null
+  echo "Restored."
+  echo
+  cmd_fix $yes
+}
+
+# ------------------------------------------------------------------ check / fix / remap
+
+missing() {   # kind<TAB>path for every path the settings use that is not there
+  { yml_paths 'exe|main_file|iso|rom|path|working_dir' | sed 's/^/game\t/'
+    yml_paths prefix | sed 's/^/prefix\t/'
+    for db in $(pga_dbs); do sql "$db" "select directory from games where installed=1 and directory!=''" | sed 's/^/game folder\t/'; done
+    steam_libraries | sed 's/^/Steam library\t/'
+    shortcut_paths | sed 's/^/non-Steam game\t/'
+  } | awk -F'\t' 'NF==2 && $2!="" && !s[$2]++' | while IFS=$'\t' read -r k p; do
+    [[ -e $p ]] || printf '%s\t%s\n' "$k" "$p"
+  done
+}
+
+cmd_check() {
+  local m; m=$(missing)
+  if [[ -z $m ]]; then echo "Every game, prefix and library is where the settings say."; return 0; fi
+  echo "Missing ($(echo "$m" | wc -l)):"
+  echo "$m" | while IFS=$'\t' read -r k p; do printf '  %-15s %s\n' "$k" "$(tilde "$p")"; done
+  return 1
+}
+
+suggest() {   # OLD<TAB>NEW pairs: the same folders found under another mount point
+  local bases p IFS_=$IFS
+  bases=$( { findmnt -rn -o TARGET | grep -E '^/(run/media|media|mnt|srv|data|games)'; echo "$HOME"; } | awk '!s[$0]++')
+  missing | cut -f2 | while read -r p; do
+    IFS=/ read -ra c <<< "${p#/}"; IFS=$IFS_
+    local n=${#c[@]} k found=""
+    for ((k = 1; k < n && !${#found}; k++)); do
+      local old="/$(IFS=/; echo "${c[*]:0:k}")" rest="$(IFS=/; echo "${c[*]:k}")"
+      ((k == 1 && n > 2)) && continue   # never swap a whole top folder like /media
+      # the old folder must be gone (or an empty mount point): never move your home or a live drive
+      [[ -d $old && -n $(ls -A "$old" 2>/dev/null) ]] && continue
+      while read -r b; do
+        [[ -n $b && $b != "$old" && -e $b/$rest ]] && { found="$old"$'\t'"$b"; break; }
+      done <<< "$bases"
+    done
+    [[ -n $found ]] && echo "$found"
+  done | awk '!s[$0]++'
+}
+
+cmd_fix() {
+  local yes=${1:-} s ask=0 saved=0
+  if [[ -z $(missing) ]]; then echo "Every game, prefix and library is where the settings say."; return 0; fi
+  [[ -z $yes && -t 0 ]] && ask=1
+  s=$(suggest)
+  if [[ -n $s ]]; then
+    ensure_closed $yes
+    while IFS=$'\t' read -r old new; do
+      echo "Found what was in $old under $new."
+      if ((ask)); then read -r -p "  Point the settings there? [Y/n] " r </dev/tty; [[ ${r,,} == n* ]] && continue; fi
+      ((saved++ || NOSAFETY)) || safety_copy
+      remap "$old" "$new"
+    done <<< "$s"
+    echo
+  fi
+  cmd_check && return 0
+  echo
+  echo "Is the drive with these mounted? (Settings → Drives & printers.) Then run this again,"
+  echo "or change a path by hand: tux-gamebackup remap /old/folder /new/folder"
+  echo "Prefixes that were in your home folder come back only from a backup made with --prefixes."
+  return 1
+}
+
+sed_pat() { printf '%s' "$1" | sed 's/[][\\.^$*|]/\\&/g'; }
+sed_rep() { printf '%s' "$1" | sed 's/[\\&|]/\\&/g'; }
+
+remap() {   # OLD NEW: rewrite the start of paths in every settings file
+  local old=${1%/} new=${2%/} f n=0 po pr db q
+  [[ $old == /* && $new == /* ]] || die "give absolute paths"
+  [[ $old != "$new" ]] || return 0
+  po=$(sed_pat "$old"); pr=$(sed_rep "$new")
+  {
+    lutris_ymls
+    steam_roots | while read -r r; do
+      ls "$r"/steamapps/libraryfolders.vdf "$r"/config/libraryfolders.vdf "$r"/config/config.vdf \
+         "$r"/userdata/*/config/shortcuts.vdf "$r"/userdata/*/config/localconfig.vdf 2>/dev/null
+    done
+    menu_entries | grep '\.desktop$'
+  } | while read -r f; do
+    [[ -f $f ]] && grep -qaF "$old" "$f" || continue
+    sed -i "s|$po\([^A-Za-z0-9_.-]\)|$pr\1|g; s|$po\$|$pr|" "$f" && echo "  changed $(tilde "$f")"
+  done
+  q=${old//\'/\'\'}; local qn=${new//\'/\'\'} where c
+  where="where directory = '$q' or substr(directory, 1, length('$q') + 1) = '$q/'"
+  while read -r db; do
+    [[ -n $db ]] || continue
+    c=$(sql "$db" "select count(*) from games $where")
+    if [[ -z $c ]]; then echo "  could not change $(tilde "$db") (install sqlite or python3)"; continue; fi
+    ((c)) || continue
+    sql "$db" "update games set directory = '$qn' || substr(directory, length('$q') + 1) $where" >/dev/null
+    echo "  changed $c game folder(s) in $(tilde "$db")"
+  done < <(pga_dbs)
+}
+
+cmd_remap() {
+  [[ $# -eq 2 ]] || die "usage: tux-gamebackup remap OLD NEW"
+  ensure_closed
+  safety_copy
+  echo "$1 → $2"
+  remap "$1" "$2"
+}
+
+# ------------------------------------------------------------------ list / info
+
+cmd_list() {
+  local d=${1:-$(backup_dir_default)}
+  d=${d/#\~/$HOME}
+  ls -1t "$d"/games-*.tar.* 2>/dev/null | while read -r f; do
+    printf '%s\t%s\t%s\n' "$f" "$(stat -c %s "$f")" "$(date -r "$f" '+%Y-%m-%d %H:%M')"
+  done
+}
+
+sizeof() {   # total bytes of the paths on stdin that are inside home
+  local t; t=$(grep "^$HOME/" | awk '!s[$0]++' | tr '\n' '\0' | du -scb --files0-from=- 2>/dev/null | tail -n1 | cut -f1)
+  echo "${t:-0}"
+}
+
+cmd_info() {
+  local roots; roots=$(steam_roots)
+  echo "lutris=$(lutris_dirs | head -n1 | sed "s|^$HOME|~|")"
+  echo "lutris_games=$(lutris_game_count)"
+  echo "steam=$(echo "$roots" | head -n1 | sed "s|^$HOME|~|")"
+  echo "steam_libraries=$(steam_libraries | grep -c .)"
+  echo "steam_shortcuts=$(steam_shortcut_count)"
+  echo "config_size=$(config_paths | sizeof)"
+  local p; p=$(prefixes | while read -r x; do [[ -e $x ]] && echo "$x"; done)
+  echo "prefix_count=$(echo "$p" | grep -c "^$HOME/")"
+  echo "prefix_outside=$(echo "$p" | grep -vc "^$HOME/\|^$")"
+  echo "prefix_size=$(echo "$p" | sizeof)"
+  echo "runner_size=$(runner_dirs | sizeof)"
+  echo "missing=$(missing | wc -l)"
+  echo "running=$(running)"
+  echo "dest=$(backup_dir_default)"
+}
+
+case ${1:-} in
+  backup)  shift; cmd_backup "$@" ;;
+  restore) shift; cmd_restore "$@" ;;
+  check)   cmd_check ;;
+  missing) missing ;;   # kind<TAB>path, for Settings
+  fix)     shift; cmd_fix "${1:-}" ;;
+  remap)   shift; cmd_remap "$@" ;;
+  list)    shift; cmd_list "$@" ;;
+  info)    cmd_info ;;
+  *)       sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; [[ -z ${1:-} || $1 == -h || $1 == --help ]] ;;
+esac

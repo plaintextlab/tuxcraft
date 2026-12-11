@@ -6,7 +6,7 @@
 # of its own. Works in dwm and Hyprland, follows the colour theme, and fits any window size: a
 # narrow window shows the list and the page one at a time.
 #   tux-settings [PAGE]      open, at a page: network bluetooth sound displays devices appearance
-#                            wallpaper apps desktop icons workspaces keyboard power privacy updates vms extras
+#                            wallpaper apps desktop icons workspaces keyboard power privacy updates games vms extras
 #                            monitor about
 # Keys: ↑↓ (or j k) choose, Enter / → open the page, Esc / ← back to the list, / search,
 # Space / Enter change a setting, ←→ step a value, q or Ctrl+Q close. In Wi-Fi, Bluetooth, Sound
@@ -2280,6 +2280,137 @@ class UpdatesPage(Page):
         self.app.bg(self.load, lambda _: None)
 
 
+# ---- games: Lutris and Steam set-ups that survive a reinstall
+
+def human_size(n):
+    try:
+        n = float(n or 0)
+    except ValueError:
+        return "?"
+    for u in ("B", "KB", "MB", "GB"):
+        if n < 1024:
+            return f"{n:.0f} {u}" if u in ("B", "KB") else f"{n:.1f} {u}"
+        n /= 1024
+    return f"{n:.1f} TB"
+
+
+class GamesPage(Page):
+    key, name, icon = "games", "Games backup", "󰊗"
+    words = "games lutris steam wine prefix wineprefix proton backup restore reinstall reformat library shortcuts"
+    subtitle = "Lutris and Steam as you set them up, back after a reinstall: no picking prefixes and game folders again."
+
+    def load(self):
+        self.info = {}
+        for line in sh(["tux-gamebackup", "info"], 180).splitlines():
+            k, eq, v = line.partition("=")
+            if eq:
+                self.info[k] = v.strip()
+        self.dest = os.path.expanduser(state_get("GAMEBACKUP_DIR", "") or self.info.get("dest") or os.path.join(HOME, "Backups/games"))
+        self.backups = [l.split("\t") for l in sh(["tux-gamebackup", "list", self.dest], 15).splitlines() if l.count("\t") == 2]
+        self.missing = [l.split("\t", 1) for l in sh(["tux-gamebackup", "missing"], 60).splitlines() if "\t" in l]
+
+    def refresh(self):
+        self.app.bg(self.load, lambda _: None)
+
+    def run(self, cmd, title):
+        self.app.run_in_page(self, cmd + "; echo; read -rsn1 -p 'Press a key'", title, after=self.refresh)
+
+    def backup(self):
+        flags = (" --prefixes" if state_get("GAMEBACKUP_PREFIXES", "1") == "1" else "") + \
+                (" --runners" if state_get("GAMEBACKUP_RUNNERS", "0") == "1" else "")
+        self.run(f"tux-gamebackup backup{flags} {shlex.quote(self.dest)}", "games backup")
+
+    def restore(self, path):
+        path = os.path.expanduser(path.strip())
+        if not os.path.isfile(path):
+            self.app.toast(f"No such file: {path}", error=True)
+            return
+        self.app.confirm("Restore this games backup?",
+                         f"{os.path.basename(path)}\n\nYour Lutris and Steam settings are replaced by the ones in the backup "
+                         "(the current ones are kept, so this can be undone). Steam and Lutris are closed first.",
+                         "Restore", lambda: self.run(f"tux-gamebackup restore --yes {shlex.quote(path)}", "games restore"))
+
+    def set_dest(self, p):
+        p = os.path.expanduser(p.strip()).rstrip("/") or HOME
+        state_set("GAMEBACKUP_DIR", p.replace(HOME, "~", 1) if p.startswith(HOME + "/") else p)
+        self.app.toast("Games backups go to " + p.replace(HOME, "~", 1))
+        self.refresh()
+
+    def remap(self):
+        guess = ""
+        if self.missing:
+            parts = self.missing[0][1].split("/")
+            n = 5 if parts[1:2] == ["run"] else 3   # /run/media/USER/DRIVE or /media/DRIVE
+            guess = "/".join(parts[:n]) if len(parts) > n else self.missing[0][1]
+        self.app.ask("Old start of the paths (where the games were)", guess,
+                     lambda old: self.app.ask(f"Where is {old.strip()} now?", "/run/media/" + os.environ.get("USER", "") + "/",
+                                              lambda new: self.run(f"tux-gamebackup remap {shlex.quote(old.strip())} "
+                                                                   f"{shlex.quote(os.path.expanduser(new.strip()))}", "change paths")))
+
+    def items(self):
+        a = self.app
+        if not have("tux-gamebackup"):
+            return [Item("tux-gamebackup is not installed", "info", desc="Update tuxcraft (Updates & backups) to get it.")]
+        if not self.loaded:
+            return [Item("Looking at Lutris and Steam…", "info")]
+        i = self.info
+        it = [Item("Found", "header")]
+        it.append(Item("Lutris", "info", icon="󰊗",
+                       value=f"{i.get('lutris_games', '0')} games" if i.get("lutris") else "not set up"))
+        it.append(Item("Steam", "info", icon="󰓓",
+                       value=f"{i.get('steam_libraries', '0')} libraries · {i.get('steam_shortcuts', '0')} non-Steam games"
+                       if i.get("steam") else "not set up"))
+        if i.get("running"):
+            it.append(Item("Open now", "info", icon="󰐊", value=i["running"].strip(),
+                           desc="Fine for a backup; a restore closes them first (it asks)."))
+
+        it.append(Item("Back up", "header"))
+        on_p = state_get("GAMEBACKUP_PREFIXES", "1") == "1"
+        it.append(Item("Wine prefixes and Proton data", "toggle", value=on_p, icon="󰡨",
+                       on=lambda v: state_set("GAMEBACKUP_PREFIXES", "1" if v else "0"),
+                       desc=f"{i.get('prefix_count', '0')} in your home folder, {human_size(i.get('prefix_size'))}: saves, installed "
+                            "fixes and DLLs. Ones on other drives are left there (a reinstall does not touch them)."))
+        on_r = state_get("GAMEBACKUP_RUNNERS", "0") == "1"
+        it.append(Item("Wine and Proton builds", "toggle", value=on_r, icon="󰡨",
+                       on=lambda v: state_set("GAMEBACKUP_RUNNERS", "1" if v else "0"),
+                       desc=f"{human_size(i.get('runner_size'))}. Off: Lutris and Steam download them again when a game asks."))
+        it.append(Item("Save backups in…", "action", icon="󰉋",
+                       on=lambda: a.ask("Folder for games backups (on a drive a reinstall leaves alone)",
+                                        self.dest.replace(HOME, "~", 1) + "/", self.set_dest),
+                       desc=self.dest.replace(HOME, "~", 1) + ("  —  in your home folder, which a reinstall wipes: pick another drive, like the one with the games."
+                                                               if self.dest.startswith(HOME + "/") else "  —  the newest 5 are kept.")))
+        size = int(i.get("config_size") or 0) + (int(i.get("prefix_size") or 0) if on_p else 0) + (int(i.get("runner_size") or 0) if on_r else 0)
+        it.append(Item("Back up now", "action", icon="󰁯", on=self.backup,
+                       desc=f"About {human_size(size)} before packing. Game files are not copied: they stay on their drive."))
+
+        it.append(Item("Restore", "header"))
+        if self.backups:
+            it.append(Item("Restore a backup", "choice", value=None, icon="󰦛",
+                           options=[(f, f"{d}  —  {human_size(s)}  {os.path.basename(f)}") for f, s, d in self.backups],
+                           on=self.restore, desc=f"{len(self.backups)} in {self.dest.replace(HOME, '~', 1)}"))
+        else:
+            it.append(Item("No backups in that folder yet", "info", icon="󰦛"))
+        it.append(Item("Restore from another file…", "action", icon="󰈔",
+                       on=lambda: a.ask("Games backup (games-….tar.zst / .tar.gz)", self.dest.replace(HOME, "~", 1) + "/", self.restore)))
+
+        it.append(Item("Game folders", "header"))
+        if self.missing:
+            it.append(Item(f"{len(self.missing)} paths the settings use are missing", "info", icon="󰀦",
+                           desc="A drive not mounted, or mounted somewhere else since the reinstall."))
+            for kind, p in self.missing[:6]:
+                it.append(Item(kind, "info", value=p.replace(HOME, "~", 1)))
+            if len(self.missing) > 6:
+                it.append(Item(f"and {len(self.missing) - 6} more", "info"))
+            it.append(Item("Find them on the mounted drives", "action", icon="󰍉",
+                           on=lambda: self.run("tux-gamebackup fix", "find games"),
+                           desc="Looks for the same folders under every mounted drive and points the settings there."))
+            it.append(Item("Change a path by hand…", "action", icon="󰏫", on=self.remap,
+                           desc="Old folder → new folder, in every Lutris game, Steam library and non-Steam shortcut."))
+        else:
+            it.append(Item("Every game, prefix and library is where the settings say", "info", icon="󰄬"))
+        return it
+
+
 class AboutPage(Page):
     key, name, icon = "about", "About", "󰋼"
     words = "system info hardware cpu gpu memory disk version kernel"
@@ -2340,7 +2471,7 @@ class AboutPage(Page):
 
 
 PAGES = [NetworkPage, BluetoothPage, SoundPage, DisplaysPage, DevicesPage, AppearancePage, WallpaperPage,
-         AppsPage, DesktopPage, DesktopIconsPage, WorkspacesPage, KeysPage, PowerPage, PrivacyPage, UpdatesPage, VMsPage, ExtrasPage,
+         AppsPage, DesktopPage, DesktopIconsPage, WorkspacesPage, KeysPage, PowerPage, PrivacyPage, UpdatesPage, GamesPage, VMsPage, ExtrasPage,
          MonitorPage, AboutPage]
 
 
