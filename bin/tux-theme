@@ -71,7 +71,9 @@ render() {
     # round its blocks are and how see-through it is. Unset: the look's own.
     bv() { local v; v=$(sed -n "s/^$1=\"\{0,1\}\([0-9a-z]*\)\"\{0,1\}\$/\1/p" "$STATE" 2>/dev/null | tail -1); echo "${v:-$2}"; }
     P=${STYLE^^}_
-    if [[ $STYLE == glass ]]; then r=12 ba=25 bk=72; else r=0 ba=100 bk=0; fi
+    if [[ $STYLE == glass ]]; then r=12 ba=25 bk=72 wr=12; else r=0 ba=100 bk=0 wr=0; fi
+    # Window corners (the look's, or Settings'): notifications and menus round the same way.
+    win_rounding=$(bv "${P}ROUNDING" $wr)
     bar_position=$(bv BAR_POSITION top); [[ $bar_position == bottom ]] || bar_position=top
     bar_height=$(bv BAR_HEIGHT 30) bar_font_size=$(bv BAR_FONT_SIZE "$FONT_SIZE")
     bar_radius=$(bv "${P}BAR_RADIUS" $r); bar_radius_in=$(( bar_radius > 3 ? bar_radius - 3 : 0 ))
@@ -85,7 +87,7 @@ render() {
       printf 's|{{%s}}|%s|g\n' "$k" "$(esc "${!k}")"
       printf 's|{{%s_raw}}|%s|g\n' "$k" "$(esc "${!k#\#}")"
     done
-    for k in theme theme_name variant home font term_font font_size term_font_size gtk_theme icon_theme prefer_dark color_scheme papirus cursor_theme style bar_position bar_height bar_font_size bar_radius bar_radius_in bar_alpha block_alpha; do
+    for k in theme theme_name variant home font term_font font_size term_font_size gtk_theme icon_theme prefer_dark color_scheme papirus cursor_theme style bar_position bar_height bar_font_size bar_radius bar_radius_in bar_alpha block_alpha win_rounding; do
       printf 's|{{%s}}|%s|g\n' "$k" "$(esc "${!k}")"
     done
   ) >"$sedf"
@@ -179,7 +181,9 @@ reload_all() {
   pkill -USR1 -x kitty 2>/dev/null || true   # kitty re-reads kitty.conf (+ theme.conf)
   pkill -USR1 -x st 2>/dev/null || true      # st re-reads ~/.Xresources (colours, font)
   if pgrep -x dunst >/dev/null; then
-    dunstctl reload 2>/dev/null || { pkill -x dunst; setsid -f dunst >/dev/null 2>&1; }
+    # A new font: start over (a reload keeps the old font, digits fell back to the emoji font).
+    if [[ -n ${TUX_RESTART_BAR:-} ]]; then pkill -x dunst; sleep 0.3; setsid -f dunst >/dev/null 2>&1 </dev/null
+    else dunstctl reload 2>/dev/null || { pkill -x dunst; setsid -f dunst >/dev/null 2>&1; }; fi
   fi
   # A new theme brings a wallpaper from its folder (~/Pictures/Wallpapers/<theme>); the
   # gradient still follows the palette when that is the wallpaper.

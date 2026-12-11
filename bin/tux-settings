@@ -1114,8 +1114,10 @@ class AppearancePage(Page):
                         data=(full, lo, hi, apply or (lambda n: self.hypr_reload())), desc=desc)
 
         bar = lambda n: self.app.job("Changing the bar", ["tux-theme", "refresh"], "Bar changed")
+        corners = lambda n: self.app.job("Changing the corners", ["tux-theme", "refresh"], "Corners changed")
         it = [Item(f"Windows ({style} look)", "header"),
-              step("Corner roundness", "ROUNDING", 0, 30, "󰢡", desc="Changes show at once. Each look keeps its own."),
+              step("Corner roundness", "ROUNDING", 0, 30, "󰢡", apply=corners,
+                   desc="Windows, notifications and menus. Changes show at once; each look keeps its own."),
               step("Border width", "BORDER", 0, 8, "󰢡"),
               step("Gap between windows", "GAPS_IN", 0, 30, "󰕰"),
               step("Gap to the screen edge", "GAPS_OUT", 0, 60, "󰕰", inc=2),
