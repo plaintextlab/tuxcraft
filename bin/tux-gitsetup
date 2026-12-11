@@ -48,7 +48,12 @@ setup() {
     say "Already signed in to GitHub as $(gh api user --jq .login 2>/dev/null)"
   else
     say "Signing in to GitHub: copy the one-time code, then approve it in the browser"
-    gh auth login --hostname github.com --git-protocol https --web || die "sign-in did not finish"
+    say "After you click Authorize, come back here: this finishes by itself in a few seconds"
+    # gh waits for the browser command to exit before it checks for your approval. A browser
+    # that was not running yet stays attached until its window closes, so the sign-in looked
+    # stuck. Open it through "_open" below instead, which returns at once. GH_BROWSER you set wins.
+    GH_BROWSER=${GH_BROWSER:-"$(printf '%q' "$(realpath "$0")") _open"} \
+      gh auth login --hostname github.com --git-protocol https --web || die "sign-in did not finish"
   fi
   gh auth setup-git --hostname github.com || die "could not make git use gh"
   # The first push of a new branch sets its upstream by itself (no --set-upstream needed).
@@ -69,6 +74,13 @@ case ${1:-} in
     echo "git credential helper: $(git config --global --get-all credential.https://github.com.helper | tail -n1)"
     echo "git identity: $(git config --global user.name) <$(git config --global user.email)>" ;;
   logout) gh auth logout --hostname github.com ;;
+  _open)  # internal: open a URL in the browser, detached and silent, and return at once
+    [[ -n ${2:-} ]] || exit 1
+    # $BROWSER may hold arguments, so it is split on purpose.
+    # shellcheck disable=SC2086
+    if command -v setsid >/dev/null; then setsid -f ${BROWSER:-xdg-open} "$2" >/dev/null 2>&1 </dev/null
+    else nohup ${BROWSER:-xdg-open} "$2" >/dev/null 2>&1 </dev/null & disown
+    fi ;;
   -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command: $1 (try: tux-gitsetup --help)" ;;
 esac
