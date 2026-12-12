@@ -406,9 +406,9 @@ default_apps() {
 theme_stage() {
   step "Applying theme '$TUX_THEME' system-wide"
   # Your own theme (the wallpaper colours "wal", ~/.config/tuxcraft/themes) goes in as a palette.
-  local own="$TUX_HOME/.config/tuxcraft/themes/$TUX_THEME.theme"
-  if [[ ! -f /usr/share/tuxcraft/themes/$TUX_THEME.theme && -f $own ]]; then
-    /usr/local/bin/tux-theme-system --palette "$TUX_THEME" <"$own" || warn "System theme step failed"
+  local own_theme="$TUX_HOME/.config/tuxcraft/themes/$TUX_THEME.theme"
+  if [[ ! -f /usr/share/tuxcraft/themes/$TUX_THEME.theme && -f $own_theme ]]; then
+    /usr/local/bin/tux-theme-system --palette "$TUX_THEME" <"$own_theme" || warn "System theme step failed"
   else
     /usr/local/bin/tux-theme-system "$TUX_THEME" || warn "System theme step failed"
   fi

@@ -233,6 +233,7 @@ cmd_start() {
     a+=(-device virtio-vga -device qemu-xhci -device usb-tablet)
     if has_spice; then
       rm -f "$DIR/spice.sock"
+      # shellcheck disable=SC2054  # commas: qemu's option syntax, not array separators
       a+=(-spice "unix=on,addr=$DIR/spice.sock,disable-ticketing=on"
           -device virtio-serial-pci -chardev spicevmc,id=vdagent,name=vdagent
           -device virtserialport,chardev=vdagent,name=com.redhat.spice.0
@@ -312,6 +313,7 @@ cmd_copy() {  # tar over the VM's SSH: folders, permissions and odd file names c
         | vm_ssh -o BatchMode=yes "mkdir -p $q && tar -C $q -xf -" || die "could not copy $p into the VM"
       cnt=$((cnt + 1))
     done
+    # shellcheck disable=SC2088  # shown to the user, not used as a path
     [[ $to == . ]] && to="your home folder" || to="~/$to"; say "Copied $cnt item(s) into the VM: $to"
   fi
 }

@@ -247,7 +247,7 @@ ask() {
   case $rc in
     0) logger -t tux-uac "allowed for $u: $q"; return 0 ;;
     1) logger -t tux-uac "denied for $u: $q"
-       mkdir -p -m 700 "$MARK"; : >"$MARK/denied.$PPID" ;;
+       mkdir -p "$MARK" && chmod 700 "$MARK"; : >"$MARK/denied.$PPID" ;;
     *) logger -t tux-uac "could not ask $u (password prompt instead): $q" ;;
   esac
   return 1

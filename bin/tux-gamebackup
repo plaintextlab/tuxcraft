@@ -338,7 +338,8 @@ suggest() {   # OLD<TAB>NEW pairs: the same folders found under another mount po
     IFS=/ read -ra c <<< "${p#/}"; IFS=$IFS_
     local n=${#c[@]} k found=""
     for ((k = 1; k < n && !${#found}; k++)); do
-      local old="/$(IFS=/; echo "${c[*]:0:k}")" rest="$(IFS=/; echo "${c[*]:k}")"
+      local old rest
+      old="/$(IFS=/; echo "${c[*]:0:k}")" rest="$(IFS=/; echo "${c[*]:k}")"
       ((k == 1 && n > 2)) && continue   # never swap a whole top folder like /media
       # the old folder must be gone (or an empty mount point): never move your home or a live drive
       [[ -d $old && -n $(ls -A "$old" 2>/dev/null) ]] && continue

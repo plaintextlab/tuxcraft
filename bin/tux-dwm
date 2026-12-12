@@ -86,7 +86,9 @@ user_config() {  # user_config [config.h|blocks.h]
 }
 
 checksum() {
-  { find "$SHARE/src/dwm" "$SHARE/src/dmenu" "$SHARE/src/dwmblocks" $([[ -d $SHARE/src/st ]] && echo "$SHARE/src/st") -type f -print0 | sort -z | xargs -0 cat
+  local dirs=("$SHARE/src/dwm" "$SHARE/src/dmenu" "$SHARE/src/dwmblocks")
+  [[ -d $SHARE/src/st ]] && dirs+=("$SHARE/src/st")
+  { find "${dirs[@]}" -type f -print0 | sort -z | xargs -0 cat
     local c; c=$(user_config) && cat "$c"; c=$(user_config blocks.h) && cat "$c"; c=$(user_config st-config.h) && cat "$c"; } | sha256sum | cut -d' ' -f1
 }
 
