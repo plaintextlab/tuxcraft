@@ -56,6 +56,9 @@ hl.config({
         animate_mouse_windowdragging = true,
         animate_manual_resizes       = true,
     },
+    -- No automatic HDR switch when a window goes fullscreen (mpv, games): on NVIDIA the
+    -- extra modeset it needs can leave the screen black.
+    render = { cm_auto_hdr = 0 },
     ecosystem = { no_update_news = true, no_donation_nag = true },
 })
 
