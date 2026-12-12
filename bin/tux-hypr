@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # tux-hypr — the Hyprland session's helper (the twin of tux-dwm for dwm).
+#   tux-hypr install             add Hyprland next to dwm (needs sudo); pick "tuxcraft (Hyprland)" with F3 at login
+#   tux-hypr uninstall           take Hyprland out again (from dwm or a TTY); dwm is untouched
+#   tux-hypr status
+# Inside Hyprland:
 #   tux-hypr dispatch 'LUA'      run a dispatcher, e.g. tux-hypr dispatch 'hl.dsp.focus({ workspace = "3" })'
 #   tux-hypr workspace NAME      go to a workspace
 #   tux-hypr events              Hyprland's event stream, one "EVENT>>DATA" line each (until logout)
@@ -14,7 +18,11 @@
 set -uo pipefail
 
 die() { printf 'tux-hypr: %s\n' "$*" >&2; exit 1; }
-[[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || [[ ${1:-} == "" || ${1:-} == -h ]] || die "not inside Hyprland"
+case ${1:-} in
+  ""|-h|--help|install|uninstall|remove|status|system-install|system-remove) ;;
+  *) [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || die "not inside Hyprland" ;;
+esac
+say() { printf '\e[1m::\e[0m %s\n' "$*"; }
 
 # A Lua string literal for any text (workspace names, window addresses).
 lua_str() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }
@@ -107,7 +115,101 @@ autofocus() {
   done < <(events)
 }
 
+# ------------------------------------------------------------------- install / uninstall
+# The packages, the login screen's entry and the saved answers: lib/session.sh (shared with
+# tux-dwm), which reuses the installer's own Hyprland steps (Debian 13: trixie-backports; Void:
+# the blackhole-vl repository).
+SHARE=${TUX_SHARE:-/usr/share/tuxcraft}
+as_root() { sudo ${TUX_SHARE:+TUX_SHARE="$TUX_SHARE"} "$(readlink -f "$0")" "$@"; }
+
+system_install() {
+  [[ $EUID -eq 0 ]] || die "system-install: run as root"
+  # shellcheck source=/dev/null
+  . "$SHARE/lib/session.sh" 2>/dev/null || die "$SHARE/lib/session.sh is missing (run tux-update)"
+  session_load tux-hypr
+  step "Hyprland"
+  case $DISTRO in
+    debian) run apt-get update ;;
+    void)   run xbps-install -S ;;
+  esac
+  hyprland_repo
+  hyprland_packages
+  command -v Hyprland >/dev/null || die "Hyprland did not install (see $TUX_LOG)"
+  session_entry wayland tuxcraft-hyprland "tuxcraft (Hyprland)" "tux-session hyprland" "$(command -v Hyprland)"
+  session_record add hyprland
+  ok "Hyprland $(Hyprland --version 2>/dev/null | awk 'NR==1{print $2}') installed"
+}
+
+system_remove() {
+  [[ $EUID -eq 0 ]] || die "system-remove: run as root"
+  # shellcheck source=/dev/null
+  . "$SHARE/lib/session.sh" 2>/dev/null || die "$SHARE/lib/session.sh is missing (run tux-update)"
+  session_load tux-hypr
+  step "Taking Hyprland out"
+  session_entry wayland tuxcraft-hyprland '' '' ''
+  session_pkgs_remove hyprland
+  # Void: blackhole-vl only served Hyprland; once none of it is left, its repository goes too.
+  if [[ $DISTRO == void ]] && ! xbps-query -l 2>/dev/null | grep -qE '^ii (hypr|aquamarine)'; then
+    rm -f /etc/xbps.d/20-tuxcraft-hyprland.conf
+  fi
+  # (Debian 13 keeps trixie-backports: PipeWire may have come from there with Hyprland.)
+  session_record del hyprland
+}
+
+# Your side: the configs the installer put in place for Hyprland, where missing (an older
+# install, or one that never had Hyprland), and the theme rendered for it.
+user_setup() {
+  local rel src=$SHARE/dotfiles
+  while IFS= read -r -d '' rel; do
+    rel=${rel#./}
+    [[ -e $HOME/$rel ]] || install -D -m "$(stat -c %a "$src/$rel")" "$src/$rel" "$HOME/$rel"
+  done < <(cd "$src" && find ./.config/hypr ./.config/waybar -type f -print0 2>/dev/null)
+  if [[ ! -f $HOME/.config/hypr/input.lua ]]; then
+    local km; km=$(KEYMAP=''; . /etc/tuxcraft/session.conf 2>/dev/null; echo "${KEYMAP:-us}")
+    printf -- '-- Written by tuxcraft (keyboard layout from the installer). Your own changes: local.d/.\nhl.config({ input = { kb_layout = "%s" } })\n' "$km" >"$HOME/.config/hypr/input.lua"
+  fi
+  command -v tux-theme >/dev/null && tux-theme refresh >/dev/null 2>&1
+  return 0
+}
+
+hypr_install() {
+  as_root system-install || exit 1
+  user_setup
+  say "Done. Log out, press F3 on the login screen and pick \"tuxcraft (Hyprland)\"."
+}
+
+hypr_uninstall() {
+  [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} || ${XDG_CURRENT_DESKTOP:-} == Hyprland ]] &&
+    die "log out of Hyprland first, and run this from dwm or a TTY"
+  command -v Hyprland >/dev/null || die "Hyprland is not installed"
+  if [[ ${2:-} != -y ]]; then
+    echo "This takes out Hyprland and the packages only it uses (hyprlock, hypridle, waybar,"
+    echo "fuzzel, …), and its entry on the login screen. dwm and your configs stay; tux-hypr install"
+    echo "brings it back as it was."
+    [[ -x /usr/local/bin/dwm ]] || echo "dwm is not installed either: you would have no desktop left (tux-dwm install adds it)."
+    read -rp "Take Hyprland out? [y/N] " a; [[ $a == [yY]* ]] || exit 0
+  fi
+  as_root system-remove || exit 1
+  [[ $(cat "$HOME/.config/tuxcraft/session" 2>/dev/null) == hyprland ]] && rm -f "$HOME/.config/tuxcraft/session"
+  say "Hyprland removed.$([[ -x /usr/local/bin/dwm ]] && echo " dwm is untouched.")"
+}
+
+hypr_status() {
+  if command -v Hyprland >/dev/null; then
+    echo "Hyprland: installed ($(Hyprland --version 2>/dev/null | awk 'NR==1{print $2}'); login screen: F3 -> tuxcraft (Hyprland))"
+  else
+    echo "Hyprland: not installed (tux-hypr install)"
+  fi
+  [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && echo "running now"
+  return 0
+}
+
 case ${1:-} in
+  install)   hypr_install ;;
+  uninstall|remove) hypr_uninstall "$@" ;;
+  status)    hypr_status ;;
+  system-install) system_install ;;
+  system-remove)  system_remove ;;
   autofocus) # One per session. A PID file, not pgrep: that also sees distrobox's wrappers of it.
              pidf="${XDG_RUNTIME_DIR:-/tmp}/tux-hypr-autofocus.pid"
              read -r old <"$pidf" 2>/dev/null &&
@@ -122,5 +224,5 @@ case ${1:-} in
   pin)       pin ;;
   quit)      if command -v hyprshutdown >/dev/null; then exec hyprshutdown; else dispatch 'hl.dsp.exit()'; fi ;;
   reload)    hyprctl reload >/dev/null ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

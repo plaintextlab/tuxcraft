@@ -90,6 +90,8 @@ hyprland	hyprland hyprlock hypridle xdg-desktop-portal-hyprland	hyprland hyprloc
 # hyprland-guiutils: Hyprland's own dialogs (app not responding, permission requests); it warns without it
 hyprland	hyprland-guiutils	hyprland-guiutils	hyprland-guiutils
 hyprland	swaybg waybar fuzzel	swaybg waybar fuzzel	swaybg Waybar fuzzel
+# nsxiv: the wallpaper thumbnails (tux-wallpaper --menu) in both desktops, so listed in both
+hyprland	nsxiv	nsxiv	nsxiv
 # Desktop icons (tux-desktop) as a layer under the windows
 hyprland	gtk-layer-shell	gir1.2-gtklayershell-0.1	gtk-layer-shell
 # rofi draws the workspace overview grid (native Wayland since rofi 2.0, XWayland before)

@@ -2,7 +2,7 @@
 # tux-dwm — the dwm session: BreadOnPenguins' build and look, tuxcraft's keys.
 #   tux-dwm install      build and install dwm, dmenu, dwmblocks (needs sudo); pick "tuxcraft (dwm)" with F3 at login
 #   tux-dwm build        rebuild after editing the config (~/.config/tuxcraft/dwm/config.h, see below)
-#   tux-dwm remove       take dwm out again (Hyprland is untouched)
+#   tux-dwm uninstall    take dwm out again, from Hyprland or a TTY (Hyprland is untouched); also: remove
 #   tux-dwm status
 # Inside the dwm session (the same keys as Hyprland; Super+K lists them):
 #   tux-dwm run          app launcher (Super+D): her dmenu, centred
@@ -34,7 +34,8 @@ installed() { [[ -x $PREFIX/bin/dwm && -f $STAMP ]]; }
 # ------------------------------------------------------------------- packages
 pkgs() {
   local col; case $HOST in arch) col=2 ;; debian) col=3 ;; void) col=4 ;; esac
-  awk -F'\t' -v c="$col" '$1 == "dwm" && $c != "-" { print $c }' "$SHARE/data/packages.tsv" | tr ' ' '\n' | sed '/^$/d'
+  # x11: the X server and its tools (a Hyprland-only install has none); dwm: the build's needs.
+  awk -F'\t' -v c="$col" '($1 == "x11" || $1 == "dwm") && $c != "-" { print $c }' "$SHARE/data/packages.tsv" | tr ' ' '\n' | sed '/^$/d'
 }
 pkg_has() {
   case $HOST in
@@ -67,19 +68,12 @@ install_pkgs() {
   esac || die "package install failed"
 }
 
-# The desktop choice in the saved answers, so tux-update keeps building dwm: hyprland -> dwm+hyprland.
-answers_session() {  # add|del
-  [[ -f $ANSWERS ]] || return 0
-  local cur new
-  cur=$(TUX_SESSION=''; . "$ANSWERS" 2>/dev/null; echo "${TUX_SESSION:-dwm}")
-  case $1:$cur in
-    add:hyprland) new=dwm+hyprland ;;
-    del:dwm+hyprland) new=hyprland ;;
-    *) return 0 ;;
-  esac
-  sed -i "s/^TUX_SESSION=.*/TUX_SESSION=$(printf '%q' "$new")/" "$ANSWERS"
-  [[ $1 == del ]] && sed -i 's/^SESSION=dwm$/SESSION=hyprland/' /etc/tuxcraft/session.conf 2>/dev/null
-  return 0
+# The saved answers (tux-update keeps building dwm) and the login screen's default follow:
+# lib/session.sh, shared with tux-hypr. In a subshell: it loads the installer's libraries.
+record() {  # add|del
+  # shellcheck source=/dev/null
+  ( . "$SHARE/lib/session.sh" && session_load tux-dwm && session_record "$1" dwm ) ||
+    echo "tux-dwm: could not update $ANSWERS (run tux-update)" >&2
 }
 
 # ------------------------------------------------------------------- build (root)
@@ -132,14 +126,19 @@ system_install() {
     mkdir -p "${x%/*}"
     printf '[Desktop Entry]\nName=tuxcraft (dwm)\nComment=dwm with BreadOnPenguins'"'"' look and the tuxcraft keys\nExec=tux-session dwm\nType=Application\n' >"$x"
   done
-  answers_session add
+  record add
 }
 
 system_remove() {
   [[ $EUID -eq 0 ]] || die "system-remove: run as root"
   rm -f "$PREFIX"/bin/{dwm,dmenu,dmenu_run,dmenu_path,stest,dwmblocks,st} "$PREFIX"/share/man/man1/{dwm,dmenu,stest,st}.1
   rm -f "$STAMP" "${XSESSIONS[@]}"
-  answers_session del
+  # The packages only dwm uses (X server, picom, i3lock, the build's headers, …): those nothing
+  # else installed needs. Shared ones (rofi, dex, …) stay.
+  # shellcheck source=/dev/null
+  ( . "$SHARE/lib/session.sh" && session_load tux-dwm && step "Taking dwm out" && session_pkgs_remove x11 dwm ) ||
+    echo "tux-dwm: packages left as they are (lib/session.sh missing: run tux-update)" >&2
+  record del
 }
 
 # ------------------------------------------------------------------- inside the session
@@ -234,14 +233,22 @@ case ${1:-} in
       pkill -u "$UID" -x dwmblocks; setsid -f dwmblocks >/dev/null 2>&1
       say "dwm and dwmblocks restarted with the new build"
     fi ;;
-  remove)
+  remove|uninstall)
     [[ ${XDG_CURRENT_DESKTOP:-} == dwm ]] && die "log out of dwm first, and run this from Hyprland or a TTY"
+    installed || [[ -x $PREFIX/bin/dwm ]] || die "dwm is not installed"
+    if [[ ${2:-} != -y ]]; then
+      echo "This takes out dwm, dmenu, dwmblocks and st, the packages only dwm uses (the X server,"
+      echo "picom, i3lock, …) and its entry on the login screen. Hyprland and your configs stay;"
+      echo "tux-dwm install brings it back as it was."
+      command -v Hyprland >/dev/null || echo "Hyprland is not installed either: you would have no desktop left (tux-hypr install adds it)."
+      read -rp "Take dwm out? [y/N] " a; [[ $a == [yY]* ]] || exit 0
+    fi
     sudo "$(readlink -f "$0")" system-remove || exit 1
     [[ $(cat "$HOME/.config/tuxcraft/session" 2>/dev/null) == dwm ]] && rm -f "$HOME/.config/tuxcraft/session"
-    say "dwm removed. Hyprland is untouched." ;;
+    say "dwm removed.$(command -v Hyprland >/dev/null && echo " Hyprland is untouched.")" ;;
   system-remove) system_remove ;;
   status)
-    if installed; then echo "dwm: installed ($PREFIX/bin/dwm; login screen: F3 -> tuxcraft (dwm))"; else echo "dwm: not installed"; fi
+    if installed; then echo "dwm: installed ($PREFIX/bin/dwm; login screen: F3 -> tuxcraft (dwm))"; else echo "dwm: not installed (tux-dwm install)"; fi
     c=$(SUDO_USER=$USER user_config) && echo "your config: $c"
     running && echo "running now" ;;
   run) run_menu ;;

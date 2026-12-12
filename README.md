@@ -452,12 +452,31 @@ is the fallback when rofi is missing.
   `~/.config/tuxcraft/dwm/config.h`, edit it, then run `tux-dwm build`. Updates keep using
   yours.
 - **Not in dwm:** no system tray (udiskie runs without its icon).
-- **Removing it:** `tux-dwm remove` (from Hyprland or a TTY). Hyprland is not touched.
+- **Removing it:** `tux-dwm uninstall` (from Hyprland or a TTY). See [Adding or removing a desktop](#adding-or-removing-a-desktop).
+
+## Adding or removing a desktop
+
+Either desktop can be added or taken out at any time, from the other one or a TTY:
+
+| Command | What it does |
+|---|---|
+| `tux-dwm install` / `tux-hypr install` | installs it (X server or Hyprland, the tools only it uses, its configs where missing) and puts it on the login screen (F3) |
+| `tux-dwm uninstall` / `tux-hypr uninstall` | takes it out again, after asking; not from inside that desktop |
+| `tux-dwm status` / `tux-hypr status` | is it installed, which version |
+
+Taking one out removes its entry on the login screen and only the packages that nothing else
+installed needs. Tools both desktops use (rofi, nsxiv, …) stay, and so do your configs and theme,
+so installing it again gives the same desktop back. `tux-update` follows: it keeps what you have
+now, and does not bring back the one you took out. On Void, taking Hyprland out also removes the
+blackhole-vl repository once nothing from it is left.
+
+With neither desktop installed, logging in opens a shell instead, with these commands to add one.
 
 ## Hyprland
 
-**dwm and Hyprland** (the default) or **Wayland + Hyprland** in the installer's Desktop question:
-**F3** on the login screen → **tuxcraft (Hyprland)**. Hyprland 0.55 or newer, configured in Lua.
+**dwm and Hyprland** (the default) or **Wayland + Hyprland** in the installer's Desktop question,
+or `tux-hypr install` later on a dwm-only system: **F3** on the login screen → **tuxcraft (Hyprland)**.
+Hyprland 0.55 or newer, configured in Lua.
 
 - **Where it comes from:** Arch: its own repos. Debian 13: `trixie-backports` (the installer adds
   that source; only Hyprland, hyprlock, hypridle and the portal are taken from it). Void: Hyprland
@@ -551,7 +570,8 @@ is about as safe as sudo without a password.
 | `tux-drives [list\|on\|off NAME\|space]` | `space`: used/free bar per drive. Otherwise: choose which drives mount by themselves (Settings → Drives & printers): internal ones go in `/etc/fstab` with `nofail` and mount at boot under `/media/<label>`; external ones are mounted by udiskie when plugged in, unless you switch them off |
 | `tux-phone [watch\|mount]` | Android phones (File transfer mode, MTP) mount by themselves when plugged in and show in Thunar's side pane; `tux-phone watch` is started at login, `mount` mounts the ones plugged in now. Unlock the phone the first time it asks |
 | `tux-theme`, `tux-font`, `tux-wallpaper` | look & feel |
-| `tux-dwm install` / `build` / `remove` | add the dwm session, rebuild it after editing its config, or take it out ([dwm](#dwm)) |
+| `tux-dwm install` / `build` / `uninstall` | add the dwm session, rebuild it after editing its config, or take it out ([dwm](#dwm)) |
+| `tux-hypr install` / `uninstall` / `status` | add the Hyprland session or take it out ([Adding or removing a desktop](#adding-or-removing-a-desktop)) |
 | `tux-hypr dispatch\|windows\|layout\|floatall\|pin\|quit\|reload` | the Hyprland session's helper ([Hyprland](#hyprland)) |
 | `tux-uac on\|off\|status` | Allow / Deny instead of the password for admin rights ([tux-uac](#admin-rights-without-the-password-tux-uac)) |
 | `tux-session-apps apply\|list` | which launchers show in which session ([Each session lists its own apps](#each-session-lists-its-own-apps)) |

@@ -6,6 +6,31 @@
 session=${1:-${SESSION:-dwm}}
 [ -f "$HOME/.config/tuxcraft/session" ] && [ -z "$1" ] && session=$(cat "$HOME/.config/tuxcraft/session")
 
+# A desktop taken out (tux-dwm / tux-hypr uninstall) starts the other one; with neither, a shell
+# on this console with the way to add one (exit goes back to the login screen).
+have_dwm() { [ -x /usr/local/bin/dwm ]; }
+have_hypr() { command -v Hyprland >/dev/null 2>&1 || command -v start-hyprland >/dev/null 2>&1; }
+case $session in
+  hyprland|sway) have_hypr || { if have_dwm; then session=dwm; else session=none; fi; } ;;
+  *)             have_dwm || { if have_hypr; then session=hyprland; else session=none; fi; } ;;
+esac
+if [ "$session" = none ]; then
+  clear 2>/dev/null
+  cat <<'EOF'
+
+  No desktop is installed. Add one, or both (same keys and theme in each):
+
+    tux-dwm install     dwm on X11: light and fast, the classic tuxcraft desktop
+    tux-hypr install    Hyprland on Wayland: animated, rounded, see-through (the glass look)
+
+  Then type exit and pick it on the login screen with F3.
+  Taking one out again: tux-dwm uninstall, tux-hypr uninstall.
+
+EOF
+  export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+  exec "${SHELL:-/bin/sh}" -l
+fi
+
 mkdir -p "$HOME/.local/state/tuxcraft"
 # The last session's log stays as session.log.old: after a crash that ended the session, the next
 # login would otherwise write over the only record of what happened.
