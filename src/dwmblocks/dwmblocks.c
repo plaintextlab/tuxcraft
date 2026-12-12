@@ -37,7 +37,7 @@ void setupsignals();
 void sighandler(int signum);
 int getstatus(char *str, char *last);
 void statusloop();
-void termhandler();
+void termhandler(int signum);
 void pstdout();
 #ifndef NO_X
 void setroot();
@@ -264,7 +264,7 @@ void buttonhandler(int sig, siginfo_t *si, void *ucontext)
 	}
 }
 
-void termhandler()
+void termhandler(int signum)
 {
 	statusContinue = 0;
 }
