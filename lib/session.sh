@@ -31,8 +31,26 @@ session_load() {
     # shellcheck source=/dev/null
     . "$SHARE/lib/$f.sh" || { echo "$1: $SHARE/lib/$f.sh is missing (tux-update brings it)" >&2; exit 1; }
   done
-  # The installer's run() shows the output dimmed under the command; here plainly.
-  run() { _log "RUN   $*"; printf '%s  $ %s%s\n' "$C_DIM" "$*" "$C_RESET"; "$@"; }
+  # The installer's run() shows the output dimmed under the command; here plainly, and into the
+  # log as well (so "Failed to install" there comes with the reason).
+  run() {
+    _log "RUN   $*"; printf '%s  $ %s%s\n' "$C_DIM" "$*" "$C_RESET"
+    "$@" 2>&1 | tee -a "$TUX_LOG"; return "${PIPESTATUS[0]}"
+  }
+}
+
+# session_uptodate PKG...: Void is rolling and installs nothing onto an out-of-date system when the
+# new packages need newer libraries than the installed ones were built against (updating those
+# would break the rest: "unresolvable shlib"). A dry run finds that before anything changes, and
+# says what to do instead of a bare "failed to install".
+session_uptodate() {
+  [[ $DISTRO == void ]] || return 0
+  local out
+  out=$(xbps-install -n "$@" 2>&1) && return 0
+  grep -qE 'unresolvable shlib|Transaction aborted' <<<"$out" || return 0
+  _log "DRYRUN xbps-install -n $*"; printf '%s\n' "$out" >>"$TUX_LOG"
+  printf '%s\n' "$out" | tail -6 >&2
+  die "This system is behind on its updates: what you are adding needs newer libraries than it has (above). Bring it up to date first with: sysup   (then run this again)"
 }
 
 # What is installed now: dwm | hyprland | dwm+hyprland | none

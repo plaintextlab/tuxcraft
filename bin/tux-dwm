@@ -65,7 +65,7 @@ install_pkgs() {
     arch)   pacman -S --needed --noconfirm "${want[@]}" ;;
     debian) DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${want[@]}" ;;
     void)   xbps-install -y "${want[@]}" ;;
-  esac || die "package install failed"
+  esac || die "package install failed$([[ $HOST == void || $HOST == arch ]] && echo " (if it says a library is missing or unresolvable: the system is behind on updates; run sysup first)")"
 }
 
 # The saved answers (tux-update keeps building dwm) and the login screen's default follow:

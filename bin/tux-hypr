@@ -133,6 +133,9 @@ system_install() {
     void)   run xbps-install -S ;;
   esac
   hyprland_repo
+  local p avail=()
+  for p in $(pkgs_for hyprland); do pkg_installed "$p" || ! pkg_available "$p" || avail+=("$p"); done
+  ((${#avail[@]})) && session_uptodate "${avail[@]}"
   hyprland_packages
   command -v Hyprland >/dev/null || die "Hyprland did not install (see $TUX_LOG)"
   session_entry wayland tuxcraft-hyprland "tuxcraft (Hyprland)" "tux-session hyprland" "$(command -v Hyprland)"
