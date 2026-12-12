@@ -1009,7 +1009,7 @@ def theme_swatch(path):
 
 class AppearancePage(Page):
     key, name, icon = "appearance", "Appearance", "󰏘"
-    words = "theme colours colors dark light font size cursor overview transparency compositor picom"
+    words = "theme colours colors dark light font size cursor overview transparency compositor picom look glass animations wobble rounding gaps blur bar waybar"
     subtitle = "One palette for every app: bar, borders, terminal, menus, GTK and Qt, cursor."
 
     def load(self):
@@ -1058,14 +1058,6 @@ class AppearancePage(Page):
                    on=lambda v: a.job(f"Switching to {v}", ["tux-theme", "set", v], f"Theme: {v}"),
                    swatch=self.swatches.get(cur_theme, []),
                    desc="Every app switches together. Super+Ctrl+T does the same from anywhere."),
-              Item("Look", "choice", value=state_get("STYLE", "dwm") or "dwm", icon="󰕮",
-                   options=[("dwm", "dwm  —  square, flat and solid"),
-                            ("glass", "Glass  —  rounded, see-through and frosted")],
-                   on=lambda v: a.job(f"Switching to the {v} look", ["tux-theme", "style", v], f"Look: {v}"),
-                   desc="Hyprland: windows, bar, menus, notifications and the lock screen."),
-              Item("Animations", "choice", value=state_get("ANIM", "smooth") or "smooth", icon="󰄄",
-                   options=self.anims,
-                   on=lambda v: a.job("Changing the animations", ["tux-theme", "anim", v], f"Animations: {v}")),
               ] + self.look_items() + [Item("Text", "header")]
         fk = next((k for k, fam, _ in self.fonts if fam == font), font)
         it.append(Item("Font", "choice", value=fk, icon="󰛖",
@@ -1099,7 +1091,19 @@ class AppearancePage(Page):
     }
 
     def look_items(self):
+        # Hyprland's own (its look, animations, windows, waybar): nothing to change in dwm.
+        if not HYPR:
+            return []
+        a = self.app
         style = state_get("STYLE", "dwm") or "dwm"
+        head = [Item("Look", "choice", value=style, icon="󰕮",
+                     options=[("dwm", "dwm  —  square, flat and solid"),
+                              ("glass", "Glass  —  rounded, see-through and frosted")],
+                     on=lambda v: a.job(f"Switching to the {v} look", ["tux-theme", "style", v], f"Look: {v}"),
+                     desc="Windows, bar, menus, notifications and the lock screen."),
+                Item("Animations", "choice", value=state_get("ANIM", "smooth") or "smooth", icon="󰄄",
+                     options=self.anims,
+                     on=lambda v: a.job("Changing the animations", ["tux-theme", "anim", v], f"Animations: {v}"))]
         d = self.LOOK_DEFAULTS.get(style, self.LOOK_DEFAULTS["dwm"])
         p = style.upper() + "_"
 
@@ -1115,7 +1119,7 @@ class AppearancePage(Page):
 
         bar = lambda n: self.app.job("Changing the bar", ["tux-theme", "refresh"], "Bar changed")
         corners = lambda n: self.app.job("Changing the corners", ["tux-theme", "refresh"], "Corners changed")
-        it = [Item(f"Windows ({style} look)", "header"),
+        it = head + [Item(f"Windows ({style} look)", "header"),
               step("Corner roundness", "ROUNDING", 0, 30, "󰢡", apply=corners,
                    desc="Windows, notifications and menus. Changes show at once; each look keeps its own."),
               step("Border width", "BORDER", 0, 8, "󰢡"),
@@ -1130,9 +1134,14 @@ class AppearancePage(Page):
                    desc="100 % = the preset as it is; higher is faster."),
               step("Overshoot (bounce)", "ANIM_BOUNCE", 0, 300, "󰄄", inc=10, unit=" %", default=100,
                    desc="How far windows and menus swing past the end before they settle. 0 = none."),
-              Item("Wobbly windows while dragging", "toggle", icon="󰄄",
-                   value=(state_get("WOBBLE", "") or "on") != "off", on=self.wobble,
-                   desc="Hyprland 0.57 and newer."),
+              Item("Wobbly windows while dragging", "choice", icon="󰄄",
+                   value={"on": "medium"}.get(state_get("WOBBLE", ""), state_get("WOBBLE", "")),
+                   options=[("", "As the preset  —  medium, or off in snappy, md3 and off"),
+                            ("off", "Off  —  windows move stiffly"),
+                            ("subtle", "Subtle  —  a slight sway, settles quickly"),
+                            ("medium", "Medium  —  a clear wobble (the default)"),
+                            ("jelly", "Jelly  —  soft and floppy, wobbles for longer")],
+                   on=self.wobble, desc="Hyprland 0.57 and newer."),
               Item("Bar", "header"),
               Item("Position", "choice", value=state_get("BAR_POSITION", "top") or "top", icon="󰕮",
                    options=[("top", "Top"), ("bottom", "Bottom")],
@@ -1153,8 +1162,8 @@ class AppearancePage(Page):
             sh(["hyprctl", "reload"])
         self.app.toast("Applied")
 
-    def wobble(self, on):
-        state_set("WOBBLE", "on" if on else "off")
+    def wobble(self, level):
+        state_set("WOBBLE", level)
         self.hypr_reload()
 
     def reset_look(self):

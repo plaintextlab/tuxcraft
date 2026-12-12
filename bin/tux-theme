@@ -215,7 +215,8 @@ menu() {
   local cur choice
   cur=$THEME
   choice=$( { list_themes | sed "s/^wal\$/wal  (colours from the wallpaper)/; s/^\($cur\)\( .*\)\{0,1\}\$/\1\2  (current)/"
-              echo "› look: $STYLE"; echo "› animations: $ANIM"; } | tux-menu "theme") || exit 0
+              # Hyprland only: the look and the animations mean nothing to dwm.
+              [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && { echo "› look: $STYLE"; echo "› animations: $ANIM"; } || true; } | tux-menu "theme") || exit 0
   case $choice in
     "› look"*)       style_menu ;;
     "› animations"*) anim_menu ;;

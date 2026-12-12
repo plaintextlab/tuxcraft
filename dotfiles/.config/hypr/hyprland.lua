@@ -106,15 +106,26 @@ function tux.anim(leaf, s, curve, style)
     hl.animation(a)
 end
 -- Wobbly windows (Compiz style) while a window moves or resizes: built into Hyprland 0.57 and
--- newer; older ones do not know the setting (a config error), so only there. WOBBLE=on/off in
--- the state file (Settings) wins over the preset's choice.
--- Calmer: lower intensity; jellier: lower stiffness.
+-- newer; older ones do not know the setting (a config error), so only there.
+-- How much: WOBBLE in the state file (Settings → Appearance) wins over the preset's choice:
+--   off · subtle (a slight sway) · medium (the default) · jelly (soft, long wobble)
+-- (WOBBLE=on from before means medium.) Each one sets how far a window bends (intensity), how
+-- quickly it springs back (stiffness) and how long it keeps shaking (damping: lower = longer).
+local WOBBLE = {
+    subtle = { intensity = 0.35, stiffness = 220, damping = 14 },
+    medium = { intensity = 0.6,  stiffness = 160, damping = 10 },
+    jelly  = { intensity = 0.9,  stiffness = 110, damping = 7 },
+}
 function tux.wobble(on)
     if not new57 then return end
-    if state.WOBBLE == "on" then on = true elseif state.WOBBLE == "off" then on = false end
-    hl.config({ decoration = { wobble = {
-        enabled = on, mesh = 16, stiffness = 160, damping = 10, mass = 1, intensity = 0.6,
-    } } })
+    local level = state.WOBBLE
+    if level == "on" then level = "medium"
+    elseif level == nil or level == "" then level = on and "medium" or "off" end
+    local w = WOBBLE[level]
+    hl.config({ decoration = { wobble = w and {
+        enabled = true, mesh = 16, mass = 1,
+        intensity = w.intensity, stiffness = w.stiffness, damping = w.damping,
+    } or { enabled = false } } })
 end
 tux.wobble(true)
 

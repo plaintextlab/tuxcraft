@@ -349,8 +349,9 @@ either. **Animation presets:** `tux-theme anim smooth` (slow and soft, the defau
 `md3` or `off`; your own in `~/.config/tuxcraft/anims/<name>.lua`. Both are also in the
 Super+Ctrl+T menu and in Settings → Appearance, which also tunes them live: corner roundness,
 borders, gaps, window see-through, blur and shadow (each look keeps its own), animation speed,
-overshoot and wobble on top of any preset, and the bar: top or bottom, height, text size, block
-roundness and how see-through it is.
+overshoot and how wobbly windows are (off, subtle, medium, jelly) on top of any preset, and the
+bar: top or bottom, height, text size, block
+roundness and how see-through it is. These only show in a Hyprland session.
 
 **Wallpapers per theme:** `~/Pictures/Wallpapers/<theme>/` (gruvbox, nord, …) holds four photos
 for each theme, from Wikimedia Commons and colour-graded toward its palette (authors and licences:
