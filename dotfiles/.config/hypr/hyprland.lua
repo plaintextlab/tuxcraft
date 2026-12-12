@@ -59,7 +59,7 @@ hl.config({
     ecosystem = { no_update_news = true, no_donation_nag = true },
 })
 
--- This Hyprland's version: 0.57 renamed an animation's "bezier" to "curve" and added wobble.
+-- This Hyprland's version: 0.57 added wobbly windows (older ones reject the setting).
 local function hypr_version()
     local ok, p = pcall(io.popen, "Hyprland --version 2>/dev/null")
     if not ok or not p then return 0, 0 end
@@ -102,7 +102,7 @@ end
 function tux.anim(leaf, s, curve, style)
     -- s is a duration (tenths of a second); a faster ANIM_SPEED makes it shorter.
     local a = { leaf = leaf, enabled = true, speed = math.max(0.5, s / math.max(speed, 0.1)), style = style }
-    a[new57 and "curve" or "bezier"] = curve
+    a.bezier = curve   -- 0.57 kept "bezier" (its new "spring" is for spring curves)
     hl.animation(a)
 end
 -- Wobbly windows (Compiz style) while a window moves or resizes: built into Hyprland 0.57 and
