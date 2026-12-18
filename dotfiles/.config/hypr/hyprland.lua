@@ -102,9 +102,13 @@ function tux.curve(name, x1, y1, x2, y2)
     local function b(y) if y > 1 then return 1 + (y - 1) * bounce elseif y < 0 then return y * bounce end return y end
     hl.curve(name, { type = "bezier", points = { {x1, b(y1)}, {x2, b(y2)} } })
 end
-function tux.anim(leaf, s, curve, style)
-    -- s is a duration (tenths of a second); a faster ANIM_SPEED makes it shorter.
-    local a = { leaf = leaf, enabled = true, speed = math.max(0.5, s / math.max(speed, 0.1)), style = style }
+local anims = {}   -- what each leaf was last set to, for tux.wobble below
+function tux.anim(leaf, s, curve, style, min)
+    -- s is a duration (tenths of a second); a faster ANIM_SPEED makes it shorter, but never
+    -- below min (when given).
+    anims[leaf] = { s = s, curve = curve, style = style }
+    local a = { leaf = leaf, enabled = true, style = style,
+                speed = math.max(0.5, min or 0, s / math.max(speed, 0.1)) }
     a.bezier = curve   -- 0.57 kept "bezier" (its new "spring" is for spring curves)
     hl.animation(a)
 end
@@ -114,10 +118,14 @@ end
 --   off · subtle (a slight sway) · medium (the default) · jelly (soft, long wobble)
 -- (WOBBLE=on from before means medium.) Each one sets how far a window bends (intensity), how
 -- quickly it springs back (stiffness) and how long it keeps shaking (damping: lower = longer).
+-- settle: about how long (tenths of a second) a new window's wobble takes to die down. Hyprland
+-- stops a window's wobble dead the moment its opening animation (windowsIn) ends, so a wobble
+-- still going then snaps straight: windowsIn is made to last at least this long. (Damping d
+-- shrinks the shake to 2% in about 7.8/d seconds, plus the first ~0.1 s of the pop.)
 local WOBBLE = {
-    subtle = { intensity = 0.35, stiffness = 220, damping = 14 },
-    medium = { intensity = 0.6,  stiffness = 160, damping = 10 },
-    jelly  = { intensity = 0.9,  stiffness = 110, damping = 7 },
+    subtle = { intensity = 0.35, stiffness = 300, damping = 19, settle = 5 },
+    medium = { intensity = 0.6,  stiffness = 240, damping = 15, settle = 6 },
+    jelly  = { intensity = 0.9,  stiffness = 160, damping = 11, settle = 8 },
 }
 function tux.wobble(on)
     if not new57 then return end
@@ -129,6 +137,10 @@ function tux.wobble(on)
         enabled = true, mesh = 16, mass = 1,
         intensity = w.intensity, stiffness = w.stiffness, damping = w.damping,
     } or { enabled = false } } })
+    -- Presets call this last, after their tux.anim lines: stretch the opening animation (its
+    -- own line, or the "windows" one it falls back to) so the wobble ends before it does.
+    local open = anims.windowsIn or anims.windows
+    if w and open then tux.anim("windowsIn", open.s, open.curve, open.style, w.settle) end
 end
 tux.wobble(true)
 
