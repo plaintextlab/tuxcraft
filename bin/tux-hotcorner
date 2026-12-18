@@ -8,7 +8,8 @@
 # Off with HOT_CORNER=0 in ~/.config/tuxcraft/state (tux-settings → Desktop).
 #   It fires once per visit: move away from the corner before it can fire again. Not while a mouse
 #   button is held (X11: dragging a window or a file there) or while a fullscreen window has focus
-#   (games, video), where the pointer often ends up in a corner.
+#   (games, video), where the pointer often ends up in a corner. On X11 a window that covers its
+#   whole monitor under the corner counts as fullscreen too, flag or not (games, borderless).
 import ctypes
 import ctypes.util
 import fcntl
@@ -38,17 +39,59 @@ def enabled():
     return True
 
 
-def fullscreen_focused():
-    """The focused window is fullscreen (EWMH: _NET_ACTIVE_WINDOW's _NET_WM_STATE)."""
+def run_out(*cmd):
     try:
-        out = subprocess.run(["xprop", "-root", "_NET_ACTIVE_WINDOW"], capture_output=True, text=True).stdout
-        win = out.split()[-1] if out else ""
-        if not win.startswith("0x") or int(win, 16) == 0:
-            return False
-        st = subprocess.run(["xprop", "-id", win, "_NET_WM_STATE"], capture_output=True, text=True).stdout
-        return "_NET_WM_STATE_FULLSCREEN" in st
-    except (OSError, ValueError, IndexError):
+        return subprocess.run(list(cmd), capture_output=True, text=True, timeout=1).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def has_fullscreen_state(win):
+    return "_NET_WM_STATE_FULLSCREEN" in run_out("xprop", "-id", hex(win), "_NET_WM_STATE")
+
+
+def x11_monitors():
+    """Every monitor as (x, y, w, h), from xrandr; empty when it cannot say."""
+    mons = []
+    for line in run_out("xrandr", "--listmonitors").splitlines()[1:]:
+        for f in line.split():
+            if "/" in f and "x" in f and "+" in f:   # 1920/527x1080/296+0+0
+                try:
+                    size, mx, my = f.split("+")[:3]
+                    mw, mh = size.split("x")
+                    mons.append((int(mx), int(my), int(mw.split("/")[0]), int(mh.split("/")[0])))
+                except ValueError:
+                    pass
+                break
+    return mons
+
+
+def fullscreen_x11(x, dpy, under):
+    """A fullscreen window is in the way: the focused window is fullscreen (EWMH _NET_WM_STATE), or
+    the window under the pointer is, or it covers its whole monitor (games and players that go
+    fullscreen without telling the window manager, borderless windows). The overview's own rofi
+    window never counts, so resting in the corner again still closes it."""
+    out = run_out("xprop", "-root", "_NET_ACTIVE_WINDOW")
+    try:
+        active = int(out.split()[-1], 16) if out else 0
+    except ValueError:
+        active = 0
+    if active and has_fullscreen_state(active):
+        return True
+    if not under or "rofi" in run_out("xprop", "-id", hex(under), "WM_CLASS").lower():
         return False
+    if has_fullscreen_state(under):
+        return True
+    root, gx, gy = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_int()
+    gw, gh, bw, depth = (ctypes.c_uint() for _ in range(4))
+    if not x.XGetGeometry(dpy, under, ctypes.byref(root), ctypes.byref(gx), ctypes.byref(gy),
+                          ctypes.byref(gw), ctypes.byref(gh), ctypes.byref(bw), ctypes.byref(depth)):
+        return False
+    wx, wy = gx.value, gy.value
+    ww, wh = gw.value + 2 * bw.value, gh.value + 2 * bw.value
+    # The corner is the desktop's top-left (0, 0): the monitor that holds it.
+    return any(wx <= mx and wy <= my and wx + ww >= mx + mw and wy + wh >= my + mh
+               for mx, my, mw, mh in x11_monitors() if mx <= 0 < mx + mw and my <= 0 < my + mh)
 
 
 def open_overview():
@@ -65,6 +108,9 @@ def run_x11():
     u, i = ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int)
     x.XQueryPointer.restype = ctypes.c_int
     x.XQueryPointer.argtypes = [ctypes.c_void_p, ctypes.c_ulong, u, u, i, i, i, i, ctypes.POINTER(ctypes.c_uint)]
+    ui = ctypes.POINTER(ctypes.c_uint)
+    x.XGetGeometry.restype = ctypes.c_int
+    x.XGetGeometry.argtypes = [ctypes.c_void_p, ctypes.c_ulong, u, i, i, ui, ui, ui, ui]
     dpy = x.XOpenDisplay(None)
     if not dpy:
         print("tux-hotcorner: no X display", file=sys.stderr)
@@ -100,7 +146,7 @@ def run_x11():
         if now - since < DWELL:
             continue
         armed, since = False, None
-        if not fullscreen_focused():
+        if not fullscreen_x11(x, dpy, c.value):   # c: the top-level window under the pointer
             open_overview()
 
 
