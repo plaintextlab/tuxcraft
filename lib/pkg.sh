@@ -60,6 +60,8 @@ pkg_install() {
   local p want=()
   for p in "$@"; do
     if has_word "${TUX_EXCLUDE:-}" "$p"; then info "Skipping excluded package $p"; continue; fi
+    # Replaced by an upstream release (e.g. MangoHud with NVML, lib/extras.sh): keep it out.
+    grep -qxF "$p" /etc/tuxcraft/replaced-packages 2>/dev/null && continue
     # xbps-install prints "ERROR: Package already installed" for each one (on every --update):
     # leave those out. pacman (--needed) and apt skip them quietly by themselves.
     [[ $DISTRO == void ]] && pkg_installed "$p" && continue

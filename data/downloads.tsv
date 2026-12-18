@@ -21,6 +21,9 @@ lazygit	latest:jesseduffield/lazygit	v0.66.3	https://github.com/jesseduffield/la
 adw-gtk3	latest:lassekongo83/adw-gtk3	v6.5	https://github.com/lassekongo83/adw-gtk3/releases/download/{v}/adw-gtk3{v}.tar.xz	a81780fadfc432be0fc3d89c4ebb41aa28e4f032d42c36f9789c57dd10cfa41c
 papirus-folders	commit:PapirusDevelopmentTeam/papirus-folders@master	0f838ee5679229e3a3e97e3b333c222c9e9615b4	https://raw.githubusercontent.com/PapirusDevelopmentTeam/papirus-folders/{v}/papirus-folders	b30a6848a00690302accffc050549218b0b114d3178b28bd3a16891817821b06
 distrobox	fixed	1.8.2.5	https://github.com/89luca89/distrobox/archive/refs/tags/{v}.tar.gz	0c3bc4785ee3be3b89f93abb7cc0a9f60e56989e81319af140a4b60403b18f80
+# MangoHud with NVML (Void/Debian build theirs without it). fixed: the file name carries the commit
+# (MangoHud-0.8.4.r0.g992103e), so bump version and url together by hand.
+mangohud	fixed	v0.8.4	https://github.com/flightlessmango/MangoHud/releases/download/{v}/MangoHud-{V}.r0.g992103e.tar.gz	aa0b2a009552f5e7c50baabf361267a79ea5e5c0fea440786f3b202d51f57753
 nerd:NerdFontsSymbolsOnly	latest:ryanoasis/nerd-fonts	v3.5.1	https://github.com/ryanoasis/nerd-fonts/releases/download/{v}/NerdFontsSymbolsOnly.tar.xz	01172f37db8543edb102e5cb5c64101c9f4686630804d49b419aa07b23a69996
 nerd:JetBrainsMono	latest:ryanoasis/nerd-fonts	v3.5.1	https://github.com/ryanoasis/nerd-fonts/releases/download/{v}/JetBrainsMono.tar.xz	04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf
 nerd:Iosevka	latest:ryanoasis/nerd-fonts	v3.5.1	https://github.com/ryanoasis/nerd-fonts/releases/download/{v}/Iosevka.tar.xz	3b94ea1dc3955756762f977b7677bca671947dd56bc755a6f8465a8e83b5f257

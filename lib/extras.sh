@@ -196,6 +196,8 @@ ensure_gaming() {
   # Lutris and the Steam runtime look 32-bit libraries up in the ld.so cache; after the
   # -32bit packages it was found stale (libdrm.so.2 missing), so rebuild it.
   run ldconfig || true
+  gaming_rapl_setup
+  ensure_mangohud_nvml
 
   command -v flatpak >/dev/null || pkg_install flatpak
   command -v flatpak >/dev/null || { warn "flatpak missing: Heroic not installed"; return 0; }
@@ -203,6 +205,59 @@ ensure_gaming() {
   run flatpak install --system -y --noninteractive flathub com.heroicgameslauncher.hgl || warn "Heroic could not be installed"
   flatpak_nvidia_runtime
   info "Gaming: Steam launch option  gamemoderun mangohud %command%"
+}
+
+# CPU power in MangoHud comes from the RAPL energy counters (Intel, and AMD through the same
+# intel-rapl zones), root-only since Linux 5.10 because of the PLATYPUS side channel. Let the
+# video group read them (the user is in it, see desktop_services); without this MangoHud logs
+# "Failed to initialize CPU power data" and shows 0 W. add|change: boot sends add, a manual
+# `udevadm trigger` sends change.
+gaming_rapl_setup() {
+  mkdir -p /etc/udev/rules.d
+  cat >/etc/udev/rules.d/61-tuxcraft-rapl.rules <<'EOF'
+# tuxcraft: let the video group read CPU energy counters (MangoHud CPU power).
+# energy_uj is root-only upstream since Linux 5.10 (PLATYPUS side channel).
+ACTION=="add|change", SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/sh -c 'chgrp video /sys%p/energy_uj && chmod 0440 /sys%p/energy_uj'"
+EOF
+  udevadm control --reload 2>/dev/null || true
+  udevadm trigger --action=add --subsystem-match=powercap 2>/dev/null || true
+}
+
+# Void's and Debian's MangoHud are built without NVML (Debian's "DFSG" build), so with the NVIDIA
+# driver the overlay shows GPU load, clocks, temperature, power and VRAM as 0 and logs "NVML and
+# NVCTRL are unavailable". When the installed build lacks NVML, replace the distro package with
+# the upstream release (same version, NVML built in; its 32-bit half too), and record the package
+# names in /etc/tuxcraft/replaced-packages so pkg_install does not bring them back on --update.
+# Arch's package has NVML and is left alone.
+ensure_mangohud_nvml() {
+  [[ ${TUX_NVIDIA:-no} == yes ]] && _is_x86_64 || return 0
+  local lib p t
+  lib=$(find /usr/lib /usr/lib64 -name libMangoHud.so 2>/dev/null | head -n1)
+  [[ -n $lib ]] && grep -aq nvmlInit "$lib" && return 0
+  info "MangoHud from $DISTRO has no NVIDIA (NVML) support; installing the upstream release"
+  t=$(_tmpdir)
+  if pfetch mangohud "$t/m.tgz" && tar -xzf "$t/m.tgz" -C "$t" && [[ -f $t/MangoHud/MangoHud-package.tar ]]; then
+    local -a pk=()
+    case $DISTRO in
+      void)   pk=(MangoHud MangoHud-32bit) ;;
+      debian) pk=(mangohud mangohud:i386) ;;
+    esac
+    mkdir -p /etc/tuxcraft
+    for p in "${pk[@]}"; do
+      grep -qxF "${p%:*}" /etc/tuxcraft/replaced-packages 2>/dev/null || echo "${p%:*}" >>/etc/tuxcraft/replaced-packages
+      pkg_installed "$p" || continue
+      case $DISTRO in
+        void)   run xbps-remove -y "$p" ;;
+        debian) DEBIAN_FRONTEND=noninteractive run apt-get remove -y "$p" ;;
+      esac || warn "Could not remove $p"
+    done
+    # As root the setup script installs from ./usr, so unpack the package next to it first.
+    # (Its install line for mangohud-server fails: that file is not in the 0.8.4 package.)
+    (cd "$t/MangoHud" && tar -xf MangoHud-package.tar && run bash ./mangohud-setup.sh install) || true
+    if grep -aqs nvmlInit /usr/lib/mangohud/lib64/libMangoHud.so; then upstream_ok mangohud
+    else warn "MangoHud upstream release did not install; GPU stats stay at 0 with NVIDIA"; fi
+  else warn "Could not download MangoHud; GPU stats stay at 0 with NVIDIA"; fi
+  rm -rf "$t"
 }
 
 extras_stage() {

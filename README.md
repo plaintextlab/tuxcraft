@@ -166,6 +166,9 @@ command there: tuxcraft detects that it is not on a live ISO and only sets up th
    open files); on Void also gamescope, Wine, winetricks, protontricks, vkBasalt and the 32-bit libraries.
    With the NVIDIA driver, the matching Flatpak GL runtime is installed so Flatpak games use the GPU,
    and `/dev/nvidia-uvm` is created at boot so CUDA/NVENC work, also in Flatpak apps (OBS GPU encoding).
+   Void's and Debian's MangoHud cannot read NVIDIA GPU stats (built without NVML), so with the NVIDIA
+   driver the upstream MangoHud release replaces it. MangoHud's CPU power reading works too: a udev
+   rule lets the `video` group read the CPU energy counters, which the kernel keeps root-only by default.
    *Printing* and *Office* (LibreOffice) are on by default. Printing sets up CUPS with network
    (mDNS) and USB (ipp-usb) discovery and driverless IPP printing; printers found at install time
    get their vendor driver (hplip, escpr, brlaser, splix). At the first login, printers on the

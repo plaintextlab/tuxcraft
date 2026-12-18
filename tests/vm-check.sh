@@ -164,9 +164,15 @@ if $SUDO grep -q '^TUX_BUNDLES=.*gaming' /etc/tuxcraft/answers.conf 2>/dev/null;
   if [[ $(ulimit -Hn) -ge 524288 ]]; then ok "open-file limit raised"; else wn "open-file limit still $(ulimit -Hn) (log out and in once)"; fi
   check "user in gamemode group" bash -c 'id -nG | grep -qw gamemode'
   check "Heroic installed (Flatpak)" flatpak info com.heroicgameslauncher.hgl
+  check "RAPL udev rule installed (MangoHud CPU power)" test -f /etc/udev/rules.d/61-tuxcraft-rapl.rules
+  # VMs usually have no RAPL zones; only check where the counters exist.
+  if [[ -e /sys/class/powercap/intel-rapl:0/energy_uj ]]; then
+    check "CPU energy counters readable (MangoHud CPU power)" test -r /sys/class/powercap/intel-rapl:0/energy_uj
+  fi
   if [[ -r /sys/module/nvidia/version ]]; then
     nv=$(</sys/module/nvidia/version)
     check "Flatpak NVIDIA runtime matches driver $nv" flatpak info "org.freedesktop.Platform.GL.nvidia-${nv//./-}"
+    check "MangoHud built with NVML (NVIDIA GPU stats)" bash -c 'grep -aqs nvmlInit $(find /usr/lib /usr/lib64 -name libMangoHud.so 2>/dev/null | head -n1)'
   fi
 fi
 
