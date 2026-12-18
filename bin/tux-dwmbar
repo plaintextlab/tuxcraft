@@ -62,7 +62,7 @@ cached() {  # cached NAME SECONDS command...
   now=$(date +%s)
   if [[ ! -f $f.stamp ]] || (( now - $(cat "$f.stamp") >= every )); then
     echo "$now" >"$f.stamp"
-    ( "$@" 2>/dev/null | strip >"$f.new"; mv "$f.new" "$f"; refresh "$name" ) >/dev/null 2>&1 &
+    ( "$@" 2>/dev/null | strip >"$f.new.$$"; mv -f "$f.new.$$" "$f"; refresh "$name" ) >/dev/null 2>&1 &
   fi
   cat "$f" 2>/dev/null
 }
@@ -74,7 +74,9 @@ music_state() {
   local f=$RT/music-state now
   now=$(date +%s)
   if [[ ! -f $f ]] || (( now - $(stat -c %Y "$f") >= 1 )) || [[ -n $BTN ]]; then
-    tux-nowplaying status >"$f.new" 2>/dev/null; mv "$f.new" "$f"
+    # The four music blocks refresh at the same moment, so each writes its own temp file:
+    # with a shared one, the first mv took it and the others logged "mv: cannot stat".
+    tux-nowplaying status >"$f.new.$$" 2>/dev/null; mv -f "$f.new.$$" "$f"
   fi
   IFS='|' read -r PLAYER STATUS TEXT <"$f" 2>/dev/null || PLAYER=''
 }
