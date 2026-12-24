@@ -502,8 +502,9 @@ or a TTY.
   at the first login. `tux-nscde subpanels` fills them again after you install apps.
 - **Keys:** tuxcraft's dwm keys: Super+Enter terminal, Super+E Thunar, Super+B browser, Super+P
   sound output, volume, media and brightness keys, Print screenshots, Super+L lock, Super+Q close,
-  Super+F fullscreen (over the front panel; Steam games always are), and the rest. NsCDE's own keys stay where they would clash (Super+arrows, Super+Tab,
-  Super+Escape, Super+F8, Super+F12).
+  Super+F fullscreen (over the front panel; Steam games always are), Super+Alt+arrows and
+  Super+F1–F11 for monitor brightness and contrast (DDC/CI), and the rest. NsCDE's own keys stay
+  where they would clash (Super+arrows, Super+Tab, Super+Escape, Super+F12).
 - **GUI apps, not terminal ones:** where dwm and Hyprland open a terminal app, NsCDE opens a GUI
   app of the era (`Functions.fvwmlocal`): Orage for the calendar (the front panel's clock and date
   buttons, Super+K), xclock (Super+Shift+C), galculator (Super+C), xfce4-taskmanager

@@ -1,8 +1,10 @@
 # tuxcraft: its keys in NsCDE, running the same commands as in dwm (Super = 4, Shift = S,
 # Ctrl = C, Alt = M), except that NsCDE opens GUI apps of the CDE era where dwm opens terminal
-# ones (calculator, settings, task manager, music, sound, network, Bluetooth; Functions.fvwmlocal). Read by NsCDE after its own key bindings (Keybindings.cua); a key it
+# ones (calculator, settings, task manager, music, sound, network, Bluetooth;
+# Functions.fvwmlocal). Read by NsCDE after its own key bindings (Keybindings.cua); a key it
 # already uses stays NsCDE's: Super+arrows (scroll), Super+Tab (desks), Super+Escape (window
-# menu), Super+Alt+Left/Right (focus), Super+F8 (zoom), Super+F12 (terminal), Super+BackSpace.
+# menu), Super+F12 (terminal), Super+BackSpace. Super+Alt+Left/Right and Super+F8 are tuxcraft's
+# (contrast, brightness) as in dwm.
 
 # App search (rofi, the app launcher key in dwm and Hyprland too); the Start menu is the front
 # panel's Start button
@@ -49,11 +51,28 @@ Silent Key KP_Left A N Exec exec tux-nowplaying ctl previous
 Silent Key KP_Begin A N Exec exec tux-nowplaying ctl play-pause
 Silent Key KP_Right A N Exec exec tux-nowplaying ctl next
 
-# Screen: brightness (keys and Super+Alt+Up/Down), night light
+# Screen: brightness (keys and Super+Alt+Up/Down), contrast, night light
 Silent Key XF86MonBrightnessUp A A Exec exec tux-osd brightness up
 Silent Key XF86MonBrightnessDown A A Exec exec tux-osd brightness down
 Silent Key Up A M4 Exec exec tux-osd brightness up
 Silent Key Down A M4 Exec exec tux-osd brightness down
+# Monitor contrast (DDC/CI), as in dwm and Hyprland: in place of NsCDE's Super+Alt+Left/Right
+# focus keys (Alt+Left/Right still switch focus)
+Silent Key Right A M4 Exec exec tux-osd contrast up
+Silent Key Left A M4 Exec exec tux-osd contrast down
+# Brightness (+ monitor contrast) 0%, 10% … 100%: Super+F1 … Super+F11 (Super+F8 in place of
+# NsCDE's zoom-in; Super+Shift+F8 still zooms out)
+Silent Key F1 A 4 Exec exec tux-osd brightness set 0
+Silent Key F2 A 4 Exec exec tux-osd brightness set 10
+Silent Key F3 A 4 Exec exec tux-osd brightness set 20
+Silent Key F4 A 4 Exec exec tux-osd brightness set 30
+Silent Key F5 A 4 Exec exec tux-osd brightness set 40
+Silent Key F6 A 4 Exec exec tux-osd brightness set 50
+Silent Key F7 A 4 Exec exec tux-osd brightness set 60
+Silent Key F8 A 4 Exec exec tux-osd brightness set 70
+Silent Key F9 A 4 Exec exec tux-osd brightness set 80
+Silent Key F10 A 4 Exec exec tux-osd brightness set 90
+Silent Key F11 A 4 Exec exec tux-osd brightness set 100
 Silent Key N A 4 Exec exec tux-nightlight on
 Silent Key N A S4 Exec exec tux-nightlight off
 
