@@ -93,10 +93,39 @@ build() {
   say "Installed NsCDE $ver ($ROOT)"
 }
 
+# The Applications menu (workspace menu) comes from fvwm-menu-desktop --desktop nscde, which wants
+# nscde-applications.menu in /etc/xdg/menus (a prefix of /opt keeps it in /opt/NsCDE/etc) and
+# crashes when that folder is missing. Its pyxdg also still calls ast.Str, which Python 3.14
+# took out: the menu then came up empty. A wrapper in /usr/local/bin (ahead of /usr/bin in the
+# PATH) runs the real one with ast.Str put back as ast.Constant, the same thing.
+MENU=/etc/xdg/menus/nscde-applications.menu
+MENU_WRAP=/usr/local/bin/fvwm-menu-desktop
+menu_setup() {
+  install -Dm644 "$ROOT/etc/xdg/menus/nscde-applications.menu" "$MENU" || die "could not install $MENU"
+  local real='' d
+  for d in /usr/bin /bin /usr/sbin /sbin; do [[ -x $d/fvwm-menu-desktop ]] && { real=$d/fvwm-menu-desktop; break; }; done
+  [[ -n $real ]] || return 0
+  cat >"$MENU_WRAP" <<EOF
+#!/bin/sh
+# tux-nscde: runs $real with Python 3.14's missing ast.Str put back (pyxdg uses it).
+exec python3 -c 'import ast, runpy, sys
+if not hasattr(ast, "Str"): ast.Str = ast.Constant
+sys.argv[0] = "$real"
+runpy.run_path("$real", run_name="__main__")' "\$@"
+EOF
+  chmod 755 "$MENU_WRAP"
+}
+menu_remove() {
+  rm -f "$MENU"
+  grep -q '^# tux-nscde:' "$MENU_WRAP" 2>/dev/null && rm -f "$MENU_WRAP"
+  return 0
+}
+
 system_install() {
   [[ $EUID -eq 0 ]] || die "system: run as root"
   install_pkgs
   build
+  menu_setup
   local x
   for x in "${XSESSIONS[@]}"; do
     mkdir -p "${x%/*}"
@@ -108,6 +137,7 @@ system_remove() {
   [[ $EUID -eq 0 ]] || die "system-remove: run as root"
   rm -rf "$ROOT"
   rm -f "${XSESSIONS[@]}" /usr/share/xsessions/nscde.desktop
+  menu_remove
   # tuigreet remembers each user's last session: forget this one.
   grep -rlE 'tuxcraft-nscde|tux-session nscde' /var/cache/tuigreet 2>/dev/null | xargs -r rm -f
   # The packages only NsCDE uses (FVWM3, ksh, …) that nothing else installed needs. The X server
