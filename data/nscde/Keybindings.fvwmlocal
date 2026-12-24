@@ -1,3 +1,67 @@
-# tuxcraft: Super+D opens the Start menu (the app launcher key in dwm and Hyprland too).
-# Read by NsCDE after its own key bindings.
+# tuxcraft: its keys in NsCDE, running the same commands as in dwm (Super = 4, Shift = S,
+# Ctrl = C, Alt = M). Read by NsCDE after its own key bindings (Keybindings.cua); a key it
+# already uses stays NsCDE's: Super+arrows (scroll), Super+Tab (desks), Super+Escape (window
+# menu), Super+Alt+Left/Right (focus), Super+F8 (zoom), Super+F12 (terminal), Super+BackSpace.
+
+# Start menu (the app launcher key in dwm and Hyprland too)
 Silent Key D A 4 Menu m_TuxStart Root c c
+
+# Apps
+Silent Key Return A 4 Exec exec $[infostore.terminal]
+Silent Key E A 4 Exec exec thunar
+Silent Key E A S4 Exec exec thunar /media
+Silent Key B A 4 Exec exec tux-open browser
+Silent Key B A S4 Exec exec tux-open browser-private
+Silent Key O A 4 Exec exec rofi -show window -show-icons
+Silent Key C A 4 Exec exec tux-term --class tux-calc -e tux-calc
+Silent Key T A 4 Exec exec tux-term --class tux-float -e tux-notes
+Silent Key T A S4 Exec exec tux-term --class tux-float -e tux-notes --new
+Silent Key M A 4 Exec exec tux-term --class tux-float-big -e tux-music player
+Silent Key I A 4 Exec exec tux-term --class tux-float-big -e tux-settings
+Silent Key A A 4 Exec exec tux-webapps
+Silent Key period A 4 Exec exec tux-emoji
+Silent Key U A 4 Exec exec tux-term --class tux-float-big -e sysup --pause
+Silent Key N A C4 Exec exec tux-term --class tux-float -e tux-net
+Silent Key B A C4 Exec exec tux-term --class tux-float -e bluetui
+Silent Key A A C4 Exec exec tux-term --class tux-float -e tux-mixer
+Silent Key M A C4 Exec exec tux-term --class tux-float-big -e btop
+
+# Sound: output and input pickers, volume (replacing NsCDE's mixer keys), media
+Silent Key P A 4 Exec exec tux-audio output
+Silent Key P A S4 Exec exec tux-audio input
+Silent Key XF86AudioRaiseVolume A A Exec exec tux-osd volume up
+Silent Key XF86AudioLowerVolume A A Exec exec tux-osd volume down
+Silent Key XF86AudioMute A A Exec exec tux-osd volume mute
+Silent Key XF86AudioMicMute A A Exec exec tux-osd mic mute
+Silent Key XF86AudioPlay A A Exec exec tux-nowplaying ctl play-pause
+Silent Key XF86AudioNext A A Exec exec tux-nowplaying ctl next
+Silent Key XF86AudioPrev A A Exec exec tux-nowplaying ctl previous
+Silent Key XF86AudioStop A A Exec exec tux-nowplaying ctl stop
+Silent Key KP_Up A N Exec exec tux-osd volume up
+Silent Key KP_Down A N Exec exec tux-osd volume down
+Silent Key KP_Insert A N Exec exec tux-osd volume mute
+Silent Key KP_Left A N Exec exec tux-nowplaying ctl previous
+Silent Key KP_Begin A N Exec exec tux-nowplaying ctl play-pause
+Silent Key KP_Right A N Exec exec tux-nowplaying ctl next
+
+# Screen: brightness (keys and Super+Alt+Up/Down), night light
+Silent Key XF86MonBrightnessUp A A Exec exec tux-osd brightness up
+Silent Key XF86MonBrightnessDown A A Exec exec tux-osd brightness down
+Silent Key Up A M4 Exec exec tux-osd brightness up
+Silent Key Down A M4 Exec exec tux-osd brightness down
+Silent Key N A 4 Exec exec tux-nightlight on
+Silent Key N A S4 Exec exec tux-nightlight off
+
+# Screenshots
+Silent Key Print A N Exec exec tux-capture region
+Silent Key Print A S Exec exec tux-capture screen
+Silent Key Print A 4 Exec exec tux-capture menu
+Silent Key Print A S4 Exec exec tux-capture toggle
+
+# Session: lock, power menu, power profile, close the window
+Silent Key L A 4 Exec exec tux-lock
+Silent Key L A S4 Exec exec tux-power
+Silent Key Delete A 4 Exec exec tux-powerprofile
+Silent Key Q WTSF 4 Close
+Silent Key F4 WTSF M Close
+Silent Key Q A S4 Exec exec xkill

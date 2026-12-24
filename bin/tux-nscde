@@ -4,7 +4,11 @@
 #   tux-nscde install     build and install NsCDE (needs sudo); pick "tuxcraft (NsCDE)" with F3 at login
 #   tux-nscde uninstall   take it out again (dwm and Hyprland are untouched); also: remove
 #   tux-nscde status
+#   tux-nscde subpanels   fill the front panel's subpanels with your apps by category, and give new
+#                         apps 90s icons (run it again after installing apps)
 #   tux-nscde session     the session itself (tux-session nscde): services, then NsCDE
+# In the session: a Start menu (Super+D), subpanels of your apps, tuxcraft's keys, kitty, Thunar,
+# CDE fonts, Win98 icons, a 95 pointer, NsCDE's CDE theme for GTK apps. Files in ~/.NsCDE, from data/nscde.
 #
 # NsCDE is in no distro repository: it is built from its release (pinned with its SHA-256 in
 # data/downloads.tsv, key "nscde") into /opt/NsCDE. Its packages: data/packages.tsv, groups x11
@@ -22,6 +26,7 @@ STAMP=$ROOT/.tux-version   # the version built
 XSESSIONS=(/etc/tuxcraft/xsessions/tuxcraft-nscde.desktop /usr/share/xsessions/tuxcraft-nscde.desktop)
 say() { printf '\e[1m::\e[0m %s\n' "$*"; }
 die() { printf 'tux-nscde: %s\n' "$*" >&2; exit 1; }
+warn() { printf 'tux-nscde: %s\n' "$*" >&2; }
 installed() { [[ -x $ROOT/bin/nscde ]]; }
 
 # ------------------------------------------------------------------- packages
@@ -123,20 +128,58 @@ menu_remove() {
   return 0
 }
 
-# NsCDE's own icon theme (CDE-style, /opt/NsCDE/share/icons/NsCDE) for GTK apps in the NsCDE
-# session (gtk_settings), as NsCDE-tuxcraft: the same icon folders, linked, with Papirus then
-# Adwaita filling the icons it lacks (NsCDE's own index.theme falls back to KDE/MATE themes
-# tuxcraft does not install).
-ICONS=/usr/share/icons/NsCDE-tuxcraft
+# The 90s look of GTK apps in the NsCDE session (gtk_settings), both pinned in data/downloads.tsv:
+# - Icons: SE98, the Win98SE icons (key "se98"), as SE98-tuxcraft, with Papirus then Adwaita
+#   for icons it lacks. An app it has no icon for gets a pixel copy of its own at login
+#   (lib/nscde_retro_icons.py, in ~/.local/share/icons/SE98-tuxcraft). The subpanels use them too.
+# - Mouse pointer: Chicago95's Windows 95 one with the turning hourglass (key "chicago95").
+# dwm and Hyprland keep Papirus-Dark and their pointer.
+ICONS=/usr/share/icons/SE98-tuxcraft
+CURSORS=/usr/share/icons/Chicago95-tuxcraft-cursors
+OLD_ICONS=(/usr/share/icons/NsCDE-tuxcraft /usr/share/icons/Chicago95-tuxcraft)  # used before SE98
 icons_setup() {
-  local src=$ROOT/share/icons/NsCDE d
-  [[ -f $src/index.theme ]] || return 0
-  rm -rf "$ICONS"; mkdir -p "$ICONS"
-  for d in "$src"/*/; do d=${d%/}; ln -s "$d" "$ICONS/${d##*/}"; done
-  sed -e 's/^Name=.*/Name=NsCDE-tuxcraft/' \
-      -e 's/^Comment=.*/Comment=NsCDE icons (CDE look), Papirus where they have none (tux-nscde)/' \
-      -e 's/^Inherits=.*/Inherits=Papirus,Adwaita,hicolor/' "$src/index.theme" >"$ICONS/index.theme"
-  command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qf "$ICONS" 2>/dev/null
+  rm -rf "${OLD_ICONS[@]}"
+  # shellcheck source=/dev/null
+  . "$SHARE/lib/pins.sh" || return 0
+  local ver t src
+  t=$(mktemp -d) || return 0
+  # shellcheck disable=SC2064
+  trap "rm -rf '$t'" RETURN
+  if ver=$(pin_version se98) &&
+     ! [[ -f $ICONS/index.theme && $(cat "$ICONS/.tux-version" 2>/dev/null) == "$ver" ]]; then
+    say "Downloading the SE98 icons $ver"
+    if pin_get se98 "$t/se98.tar.bz2" && tar -xjf "$t/se98.tar.bz2" -C "$t" &&
+       src=$(find "$t" -mindepth 1 -maxdepth 2 -type f -name index.theme -path '*/SE98/*' | head -n1) &&
+       [[ -n $src ]]; then
+      src=${src%/index.theme}
+      rm -rf "$ICONS"
+      mv "$src" "$ICONS"
+      rm -f "$ICONS/icon-theme.cache" "$ICONS"/*.awk
+      sed -i -e 's/^Inherits=.*/Inherits=Papirus,Adwaita,hicolor/' -e 's/^Name=.*/Name=SE98-tuxcraft/' \
+          "$ICONS/index.theme"
+      chmod -R u=rwX,go=rX "$ICONS"
+      command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qf "$ICONS" 2>/dev/null
+      echo "$ver" >"$ICONS/.tux-version"
+    else
+      warn "the SE98 icons did not download or unpack (checksum?): GTK apps keep their icons"
+    fi
+  fi
+  if ver=$(pin_version chicago95) &&
+     ! [[ -d $CURSORS/cursors && $(cat "$CURSORS/.tux-version" 2>/dev/null) == "$ver" ]]; then
+    say "Downloading the Chicago95 mouse pointer $ver"
+    if pin_get chicago95 "$t/c95.tar.gz" &&
+       tar -xzf "$t/c95.tar.gz" -C "$t" --wildcards '*/Cursors/Chicago95 Animated Hourglass Cursors/*' &&
+       src=$(find "$t" -mindepth 3 -maxdepth 3 -type d -path '*/Cursors/Chicago95 Animated Hourglass Cursors' | head -n1) &&
+       [[ -n $src && -d $src/cursors ]]; then
+      rm -rf "$CURSORS"
+      mv "$src" "$CURSORS"
+      sed -i 's/^Name=.*/Name=Chicago95-tuxcraft-cursors/' "$CURSORS/index.theme"
+      chmod -R u=rwX,go=rX "$CURSORS"
+      echo "$ver" >"$CURSORS/.tux-version"
+    else
+      warn "the Chicago95 pointer did not download or unpack (checksum?): the pointer stays as it is"
+    fi
+  fi
   return 0
 }
 
@@ -158,7 +201,7 @@ system_remove() {
   rm -rf "$ROOT"
   rm -f "${XSESSIONS[@]}" /usr/share/xsessions/nscde.desktop
   menu_remove
-  rm -rf "$ICONS"
+  rm -rf "$ICONS" "$CURSORS" "${OLD_ICONS[@]}"
   # tuigreet remembers each user's last session: forget this one.
   grep -rlE 'tuxcraft-nscde|tux-session nscde' /var/cache/tuigreet 2>/dev/null | xargs -r rm -f
   # The packages only NsCDE uses (FVWM3, ksh, …) that nothing else installed needs. The X server
@@ -175,10 +218,17 @@ system_remove() {
 # D-Bus: the services first (tux-autostart nscde), then NsCDE in place of this script.
 wm_session() {
   installed || die "NsCDE is not installed (tux-nscde install)"
-  dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP 2>/dev/null ||
-    dbus-update-activation-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP 2>/dev/null
+  # Chicago95's pointer in this session (icons_setup), for X itself, FVWM and every app.
+  if [[ -d $CURSORS/cursors ]]; then
+    export XCURSOR_THEME=${CURSORS##*/} XCURSOR_SIZE=32
+    command -v xsetroot >/dev/null && xsetroot -cursor_name left_ptr
+  fi
   user_defaults
   gtk_settings
+  # Pixel copies of the app icons SE98 lacks (icons_setup), for apps installed since.
+  [[ -f $ICONS/index.theme ]] && { python3 -I "$SHARE/lib/nscde_retro_icons.py" >/dev/null 2>&1 & }
+  dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XCURSOR_THEME XCURSOR_SIZE 2>/dev/null ||
+    dbus-update-activation-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XCURSOR_THEME XCURSOR_SIZE 2>/dev/null
   tux-autostart nscde &
   exec "$ROOT/bin/nscde"
 }
@@ -193,20 +243,85 @@ user_defaults() {
   for f in "$SHARE"/data/nscde/*; do
     [[ -f $f && ! -e $HOME/.NsCDE/${f##*/} ]] && cp "$f" "$HOME/.NsCDE/"
   done
+  # The subpanels: filled with the installed apps the first time (tux-nscde subpanels again later).
+  [[ -e $HOME/.NsCDE/Subpanels.actions ]] || python3 -I "$SHARE/lib/nscde_subpanels.py" >/dev/null 2>&1
   return 0
 }
 
-# GTK apps (Thunar, …) get NsCDE's icons in this session only: on X11 they take their settings
-# from xsettingsd ahead of ~/.config/gtk-3.0/settings.ini, which dwm and Hyprland share. The same
-# settings as tux-theme's xsettingsd.conf (theme, font, cursor), with NsCDE-tuxcraft as the icon
-# theme (icons_setup). Written at each login, so a tux-theme change follows.
+# tux-nscde subpanels: the front panel's subpanels (the arrows above its buttons) filled with the
+# installed apps by category (lib/nscde_subpanels.py: ~/.NsCDE/Subpanels.actions, the last one
+# kept as .bak), then reloaded in a running NsCDE.
+subpanels() {
+  [[ $EUID -ne 0 ]] || die "subpanels: run it as yourself, not root"
+  installed || die "NsCDE is not installed (tux-nscde install)"
+  [[ -f $ICONS/index.theme ]] && python3 -I "$SHARE/lib/nscde_retro_icons.py"
+  python3 -I "$SHARE/lib/nscde_subpanels.py" || die "could not write the subpanels"
+  if running && [[ -n ${DISPLAY:-} && ${XDG_CURRENT_DESKTOP:-} == NsCDE ]]; then
+    local c=$ROOT/bin/nscde_fvwmclnt
+    # shellcheck disable=SC2016  # $[...] is FVWM's, expanded by FVWM
+    "$c" 'PipeRead "$[NSCDE_TOOLSDIR]/generate_subpanels -w > $[FVWM_USERDIR]/Subpanels.fvwm2.fvwmgen 2>/dev/null"'
+    # shellcheck disable=SC2016
+    "$c" 'PipeRead "$[NSCDE_TOOLSDIR]/generate_subpanels -f > $[FVWM_USERDIR]/Subpanels.fvwm3.fvwmgen 2>/dev/null"'
+    sleep 2
+    "$c" 'f_ReadCfg Subpanels'
+    "$c" 'KillModule FvwmButtons NsCDE-Subpanel*'
+    sleep 1
+    "$c" 'f_RestartFrontPanel'
+    say "Subpanels reloaded: the arrows above the front panel's buttons"
+  else
+    say "Done: NsCDE shows them at the next login"
+  fi
+}
+
+# NsCDE's own GTK2/GTK3 theme (CDE/Motif look) in ~/.themes/NsCDE, in the colours of the palette
+# NsCDE uses (Broica, 8 colours, until you pick another in its Color Style Manager). Made with
+# NsCDE's themegen, which writes only that folder (NsCDE's Color Style Manager would also change
+# ~/.config/gtk-3.0/settings.ini, which every session shares). Made again when the palette changes.
+GTK_THEME_DIR=$HOME/.themes/NsCDE
+gtk_theme() {
+  local cs=$HOME/.NsCDE/Colorset.fvwmgen pal n stamp=$GTK_THEME_DIR/.tux-palette
+  [[ -f $cs ]] || cs=$ROOT/share/NsCDE/fvwm/Colorset.fvwmconf
+  pal=$(sed -n 's/^SetEnv NSCDE_PALETTE \(.*\)/\1/p' "$cs" | tail -n1)
+  n=$(sed -n 's/^SetEnv NSCDE_PALETTE_NCOLORS \([0-9]*\).*/\1/p' "$cs" | tail -n1)
+  [[ -n $pal ]] || pal=Broica
+  [[ -n $n ]] || n=8
+  [[ -f $GTK_THEME_DIR/index.theme && $(cat "$stamp" 2>/dev/null) == "$pal $n" ]] && return 0
+  mkdir -p "${GTK_THEME_DIR%/*}"  # themegen only makes ~/.themes and stops when it is missing
+  NSCDE_LIBDIR=$ROOT/lib/NsCDE NSCDE_DATADIR=$ROOT/share/NsCDE QT_QPA_PLATFORM=offscreen \
+    python3 "$ROOT/libexec/NsCDE/themegen" "$pal" "$n" gtk2 gtk3 >/dev/null 2>&1 || return 1
+  [[ -f $GTK_THEME_DIR/index.theme ]] && echo "$pal $n" >"$stamp"
+}
+
+# GTK apps (Thunar, …) get NsCDE's look in this session only: its GTK theme (gtk_theme) and its
+# icons (icons_setup: SE98). On X11 they take their settings from xsettingsd ahead of
+# ~/.config/gtk-3.0/settings.ini, which dwm and Hyprland share. The rest (font, cursor) as
+# tux-theme's xsettingsd.conf. Written at each login, so a tux-theme change follows.
 gtk_settings() {
-  command -v xsettingsd >/dev/null && [[ -d $ICONS ]] || return 0
+  command -v xsettingsd >/dev/null || return 0
   local src=$HOME/.config/xsettingsd/xsettingsd.conf conf=$HOME/.local/state/tuxcraft/nscde-xsettingsd.conf
+  local theme='' icons=''
+  gtk_theme && [[ -f $GTK_THEME_DIR/index.theme ]] && theme=NsCDE
+  [[ -f $ICONS/index.theme ]] && icons=${ICONS##*/}
+  [[ -n $theme$icons ]] || return 0
   mkdir -p "${conf%/*}"
-  { echo "# Written by tux-nscde at each NsCDE login, from $src (icon theme: NsCDE's)."
-    [[ -f $src ]] && grep -v '^Net/IconThemeName' "$src"
-    echo 'Net/IconThemeName "NsCDE-tuxcraft"'; } >"$conf"
+  { echo "# Written by tux-nscde at each NsCDE login, from $src (theme and icons: NsCDE's)."
+    local l
+    [[ -f $src ]] && while IFS= read -r l; do
+      case $l in
+        'Net/ThemeName '*) [[ -n $theme ]] && continue ;;
+        'Net/IconThemeName '*) [[ -n $icons ]] && continue ;;
+        'Gtk/FontName '*) fc-list -q 'Nimbus Sans' 2>/dev/null && continue ;;
+        'Gtk/CursorThemeName '*|'Gtk/CursorThemeSize '*) [[ -n ${XCURSOR_THEME:-} && $XCURSOR_THEME == "${CURSORS##*/}" ]] && continue ;;
+      esac
+      printf '%s\n' "$l"
+    done <"$src"
+    [[ -n $theme ]] && echo "Net/ThemeName \"$theme\""
+    [[ -n $icons ]] && echo "Net/IconThemeName \"$icons\""
+    fc-list -q 'Nimbus Sans' 2>/dev/null && echo 'Gtk/FontName "Nimbus Sans 10"'  # CDE's Helvetica, as the menus (Font-*dpi.fvwmlocal)
+    if [[ ${XCURSOR_THEME:-} == "${CURSORS##*/}" ]]; then
+      echo "Gtk/CursorThemeName \"$XCURSOR_THEME\""
+      echo "Gtk/CursorThemeSize $XCURSOR_SIZE"
+    fi; } >"$conf"
   pgrep -u "$UID" -x xsettingsd >/dev/null || { xsettingsd -c "$conf" >/dev/null 2>&1 & }
 }
 
@@ -237,5 +352,6 @@ case ${1:-} in
     if [[ -d $HOME/.NsCDE ]]; then echo "your settings: $HOME/.NsCDE"; fi
     if running; then echo "running now"; fi ;;
   session) wm_session ;;
-  *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  subpanels) subpanels ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

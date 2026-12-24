@@ -119,6 +119,7 @@ nscde	python python-yaml python-pyqt5 python-pyxdg	python3 python3-yaml python3-
 nscde	imagemagick xorg-xdpyinfo xorg-xprop xorg-xrdb xorg-xset xdotool xclip	imagemagick x11-utils x11-xserver-utils xdotool xclip	ImageMagick xdpyinfo xprop xrdb xset xdotool xclip
 nscde	xterm stalonetray xsettingsd xscreensaver dunst rofi qt5ct gettext	xterm stalonetray xsettingsd xscreensaver dunst rofi qt5ct gettext	xterm stalonetray xsettingsd xscreensaver dunst rofi qt5ct gettext
 nscde	libx11 libxext libxpm ttf-dejavu	cpp libx11-dev libxext-dev libxpm-dev fonts-dejavu-core	libX11-devel libXext-devel libXpm-devel dejavu-fonts-ttf
+nscde	gsfonts xorg-xsetroot	fonts-urw-base35 x11-xserver-utils	gsfonts xsetroot
 
 # ---- tui: the terminal app suite
 tui	btop	btop	btop

@@ -496,13 +496,31 @@ or a TTY.
 - **Start menu:** the fifth launcher on the front panel (in place of NsCDE's mail checker), or
   **Super+D**: search apps (rofi), Programs (every installed app by category), terminal, files,
   browser, Style Manager, lock, log out. Middle click on the button goes straight to the search.
-- **Files:** Thunar, for the front panel's Home button and the Start menu (NsCDE sets no file
-  manager; one you pick in `~/.NsCDE/NsCDE.conf` wins).
-- **Icons:** GTK apps (Thunar, …) use NsCDE's own CDE-style icons in this session, with Papirus
-  filling the gaps (`NsCDE-tuxcraft`). Only here: dwm and Hyprland keep Papirus-Dark.
+- **Subpanels:** the arrows above the front panel's buttons open your installed apps by category
+  (Internet, Games, Office and Files, Tools, Hardware, Settings, Graphics and Multimedia), filled
+  at the first login. `tux-nscde subpanels` fills them again after you install apps.
+- **Keys:** tuxcraft's dwm keys, same commands: Super+Enter terminal, Super+E Thunar, Super+B
+  browser, Super+P sound output, volume, media and brightness keys, Print screenshots, Super+L
+  lock, Super+Q close, and the rest. NsCDE's own keys stay where they would clash (Super+arrows,
+  Super+Tab, Super+Escape, Super+F8, Super+F12).
+- **Terminal and files:** `tux-term` (kitty) in place of xterm, and Thunar for the front panel's
+  Home button and the Start menu (NsCDE sets no file manager); one you pick in
+  `~/.NsCDE/NsCDE.conf` wins.
+- **Look:** GTK apps (Thunar, …) get NsCDE's CDE/Motif GTK theme in the colours of its palette,
+  and the [Win98SE (SE98)](https://github.com/nestoris/Win98SE) icons (pinned download), with Papirus
+  filling the gaps (`SE98-tuxcraft`). An app SE98 has no icon for gets a pixel copy of its own in
+  the same style at login (`~/.local/share/icons/SE98-tuxcraft`); the subpanels use them too. Only in this session:
+  dwm and Hyprland keep adw-gtk3-dark and Papirus-Dark. After a palette change in NsCDE's Color
+  Style Manager the GTK theme follows at the next login.
+- **Fonts and pointer:** CDE's own fonts, Helvetica and Courier (their free URW copies, Nimbus Sans
+  and Nimbus Mono PS), for menus, window titles and GTK apps, and Chicago95's Windows 95 pointer
+  with its turning hourglass ([Chicago95](https://github.com/grassmunk/Chicago95), pinned download).
+  Only in this session.
+- **Windows:** apps that ask for no frame (Claude, Chromium-based browsers) get NsCDE's title bar
+  anyway, and windows move and resize whole as you drag them, not as an outline.
 - These additions are files in `~/.NsCDE` (`Menus.fvwmlocal`, `Keybindings.fvwmlocal`,
-  `FrontPanel.actions`, `Init.fvwmlocal`, from `data/nscde`), copied at login only when missing:
-  edit them freely, or delete one to get tuxcraft's back.
+  `Style.fvwmlocal`, `Font-*dpi.fvwmlocal`, `FrontPanel.actions`, `Init.fvwmlocal`, from `data/nscde`), copied at login
+  only when missing: edit them freely, or delete one to get tuxcraft's back.
 - `tux-nscde uninstall` takes it out again (not from inside it): `/opt/NsCDE`, the login entry
   and the packages only it uses. The X server stays while dwm is installed, and taking dwm out
   leaves it while NsCDE is.
@@ -608,7 +626,7 @@ is about as safe as sudo without a password.
 | `tux-dwm install` / `build` / `uninstall` | add the dwm session, rebuild it after editing its config, or take it out ([dwm](#dwm)) |
 | `tux-hypr install` / `uninstall` / `status` | add the Hyprland session or take it out ([Adding or removing a desktop](#adding-or-removing-a-desktop)) |
 | `tux-hypr dispatch\|windows\|layout\|floatall\|pin\|quit\|reload` | the Hyprland session's helper ([Hyprland](#hyprland)) |
-| `tux-nscde install` / `uninstall` / `status` | add the retro NsCDE session (CDE on FVWM3) or take it out ([NsCDE](#nscde-the-retro-unix-desktop)) |
+| `tux-nscde install` / `uninstall` / `status` / `subpanels` | add the retro NsCDE session (CDE on FVWM3) or take it out ([NsCDE](#nscde-the-retro-unix-desktop)) |
 | `tux-uac on\|off\|status` | Allow / Deny instead of the password for admin rights ([tux-uac](#admin-rights-without-the-password-tux-uac)) |
 | `tux-session-apps apply\|list` | which launchers show in which session ([Each session lists its own apps](#each-session-lists-its-own-apps)) |
 | `tux-gitsetup` | sign in to GitHub once (browser + one-time code, also in Settings → Privacy & security): every repo then clones, pulls and pushes without a password; also sets your commit name and email (offers GitHub's private no-reply address). `status`, `logout` |

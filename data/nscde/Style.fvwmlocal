@@ -1,0 +1,17 @@
+# tuxcraft: windows that ask for no frame (the Motif "no decorations" hint) get NsCDE's frame
+# anyway: title bar, buttons, border to move and resize them. NsCDE's MwmDecor style obeys the
+# hint, and these apps set it while they draw no usable title bar of their own under FVWM.
+# Read by NsCDE after its own styles. Add an app: its WM_CLASS (xprop WM_CLASS, click it).
+Style com.anthropic.Claude !MwmDecor
+Style com.anthropic.claude !MwmDecor
+Style helium !MwmDecor
+Style Helium !MwmDecor
+Style chromium !MwmDecor
+Style Chromium !MwmDecor
+Style google-chrome !MwmDecor
+Style Google-chrome !MwmDecor
+
+# Windows move and resize whole as you drag them, not as an outline box (NsCDE.conf's
+# OpaqueMoveSize 0, the CDE way).
+OpaqueMoveSize unlimited
+Style * ResizeOpaque

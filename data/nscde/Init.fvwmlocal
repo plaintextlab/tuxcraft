@@ -1,4 +1,8 @@
-# tuxcraft: NsCDE leaves the file manager unset ("true" does nothing), so the front panel's Home
-# button and the Start menu's Files opened nothing. Thunar (tuxcraft's) when nothing else is set;
-# a file manager picked in NsCDE.conf stays. Read by NsCDE after NsCDE.conf.
+# tuxcraft: NsCDE's defaults for the file manager and terminal, replaced only while they are
+# still NsCDE's own (one picked in NsCDE.conf stays). Read by NsCDE after NsCDE.conf.
+# - The file manager is unset ("true" does nothing): the front panel's Home button and the Start
+#   menu's Files opened nothing. Thunar, tuxcraft's.
+# - The terminal is xterm. tux-term instead: kitty, or the one set in ~/.config/tuxcraft/state
+#   (TERMINAL=), the same as Super+Enter in dwm and Hyprland.
 Test (EnvMatch infostore.filemgr true) InfoStoreAdd filemgr thunar
+Test (EnvMatch infostore.terminal xterm) InfoStoreAdd terminal tux-term
