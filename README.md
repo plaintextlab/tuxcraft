@@ -513,6 +513,8 @@ or a TTY.
   has the calendar, clock, calculator, task manager and music player too. These apps are listed
   in NsCDE's launchers only, not in dwm's or Hyprland's (`data/session-apps.tsv`,
   `tux-session-apps`).
+- **Title buttons:** minimize, maximize and close (X) on the right, the window menu on the left
+  (`Mousebindings.fvwmlocal`). Right click on the X ends a window that does not answer.
 - **Minimized windows:** NsCDE's Icon Box (bottom left) lists them; click one to bring it back.
   Every open window: middle click on the desktop, Ctrl+Escape or Super+O.
 - **Qt apps:** in the CDE look too: colours and fonts from the GTK theme, Qt's bevelled Windows
