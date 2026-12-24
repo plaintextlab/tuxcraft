@@ -1,30 +1,34 @@
 # tuxcraft: its keys in NsCDE, running the same commands as in dwm (Super = 4, Shift = S,
-# Ctrl = C, Alt = M). Read by NsCDE after its own key bindings (Keybindings.cua); a key it
+# Ctrl = C, Alt = M), except that NsCDE opens GUI apps of the CDE era where dwm opens terminal
+# ones (calculator, settings, task manager, sound, network, Bluetooth; Functions.fvwmlocal). Read by NsCDE after its own key bindings (Keybindings.cua); a key it
 # already uses stays NsCDE's: Super+arrows (scroll), Super+Tab (desks), Super+Escape (window
 # menu), Super+Alt+Left/Right (focus), Super+F8 (zoom), Super+F12 (terminal), Super+BackSpace.
 
 # Start menu (the app launcher key in dwm and Hyprland too)
 Silent Key D A 4 Menu m_TuxStart Root c c
 
-# Apps
+# Apps (Super+K: the calendar, Super+Shift+C: the clock)
 Silent Key Return A 4 Exec exec $[infostore.terminal]
 Silent Key E A 4 Exec exec thunar
+Silent Key K A 4 f_Calendar
+Silent Key C A S4 Exec exec xclock -update 1
 Silent Key E A S4 Exec exec thunar /media
 Silent Key B A 4 Exec exec tux-open browser
 Silent Key B A S4 Exec exec tux-open browser-private
 Silent Key O A 4 Exec exec rofi -show window -show-icons
-Silent Key C A 4 Exec exec tux-term --class tux-calc -e tux-calc
+Silent Key C A 4 f_TuxCalculator
 Silent Key T A 4 Exec exec tux-term --class tux-float -e tux-notes
 Silent Key T A S4 Exec exec tux-term --class tux-float -e tux-notes --new
 Silent Key M A 4 Exec exec tux-term --class tux-float-big -e tux-music player
-Silent Key I A 4 Exec exec tux-term --class tux-float-big -e tux-settings
+Silent Key I A 4 f_ToggleFvwmModule FvwmScript StyleMgr
 Silent Key A A 4 Exec exec tux-webapps
 Silent Key period A 4 Exec exec tux-emoji
 Silent Key U A 4 Exec exec tux-term --class tux-float-big -e sysup --pause
-Silent Key N A C4 Exec exec tux-term --class tux-float -e tux-net
-Silent Key B A C4 Exec exec tux-term --class tux-float -e bluetui
-Silent Key A A C4 Exec exec tux-term --class tux-float -e tux-mixer
-Silent Key M A C4 Exec exec tux-term --class tux-float-big -e btop
+Silent Key N A C4 Exec exec nm-connection-editor
+Silent Key B A C4 Exec exec blueman-manager
+Silent Key A A C4 Exec exec pavucontrol
+Silent Key M A C4 f_TuxTaskManager
+Silent Key Escape A CS f_TuxTaskManager
 
 # Sound: output and input pickers, volume (replacing NsCDE's mixer keys), media
 Silent Key P A 4 Exec exec tux-audio output

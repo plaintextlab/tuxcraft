@@ -1,0 +1,21 @@
+# tuxcraft: GUI apps of the CDE era in NsCDE, where dwm and Hyprland open terminal ones. Read by
+# NsCDE after its own functions; also used by Keybindings.fvwmlocal and the Start menu.
+
+# The calendar, for the front panel's clock and date buttons (NsCDE leaves f_Calendar unset: it
+# only says so) and Super+K: Orage, its window shown or hidden with each click.
+DestroyFunc f_Calendar
+AddToFunc f_Calendar
++ I Test (x orage) Exec exec orage --toggle
++ I TestRc (NoMatch) Exec exec tux-term --class tux-float -e calcurse
+
+# The calculator: galculator (GTK, so in the CDE theme).
+DestroyFunc f_TuxCalculator
+AddToFunc f_TuxCalculator
++ I Test (x galculator) Exec exec galculator
++ I TestRc (NoMatch) Exec exec tux-term --class tux-calc -e tux-calc
+
+# The task manager: xfce4-taskmanager (GTK). NsCDE's Process Manager only runs its own services.
+DestroyFunc f_TuxTaskManager
+AddToFunc f_TuxTaskManager
++ I Test (x xfce4-taskmanager) Exec exec xfce4-taskmanager
++ I TestRc (NoMatch) Exec exec tux-term --class tux-float-big -e btop

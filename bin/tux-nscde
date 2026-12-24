@@ -225,6 +225,7 @@ wm_session() {
   fi
   user_defaults
   gtk_settings
+  rofi_theme
   # Pixel copies of the app icons SE98 lacks (icons_setup), for apps installed since.
   [[ -f $ICONS/index.theme ]] && { python3 -I "$SHARE/lib/nscde_retro_icons.py" >/dev/null 2>&1 & }
   dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XCURSOR_THEME XCURSOR_SIZE 2>/dev/null ||
@@ -323,6 +324,28 @@ gtk_settings() {
       echo "Gtk/CursorThemeSize $XCURSOR_SIZE"
     fi; } >"$conf"
   pgrep -u "$UID" -x xsettingsd >/dev/null || { xsettingsd -c "$conf" >/dev/null 2>&1 & }
+}
+
+# rofi menus in NsCDE's colours (~/.NsCDE/NsCDE.rasi, which NsCDE makes from its palette), in this
+# session only: a rofi ahead of the real one in the PATH that adds the theme, so the Start menu's
+# search and tuxcraft's rofi menus (audio output, emoji, power, …) match. dwm and Hyprland keep
+# ~/.config/rofi as it is.
+ROFI_BIN=$HOME/.local/state/tuxcraft/nscde-bin
+rofi_theme() {
+  local real
+  real=$(command -v rofi) || return 0
+  [[ $real == "$ROFI_BIN/rofi" ]] && return 0
+  mkdir -p "$ROFI_BIN"
+  cat >"$ROFI_BIN/rofi" <<EOF
+#!/bin/sh
+# Written by tux-nscde: rofi in NsCDE's colours (NsCDE session only).
+t=\${FVWM_USERDIR:-\$HOME/.NsCDE}/NsCDE.rasi
+case " \$* " in *" -theme "*|*" -dump-"*|*" -h "*|*" -help "*|*" -v "*|*" -version "*) exec $real "\$@" ;; esac
+[ -f "\$t" ] && exec $real -theme "\$t" "\$@"
+exec $real "\$@"
+EOF
+  chmod 755 "$ROFI_BIN/rofi"
+  export PATH=$ROFI_BIN:$PATH
 }
 
 running() { pgrep -u "$UID" -x fvwm3 >/dev/null; }

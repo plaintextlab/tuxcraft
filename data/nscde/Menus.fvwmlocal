@@ -10,6 +10,11 @@ AddToMenu m_TuxStart "Start" Title
 + "&Files%NsCDE/Dthome.t.pm%"               Exec exec $[infostore.filemgr]
 + "&Web Browser%NsCDE/Dtwebbr.t.pm%"        Exec exec $[infostore.browser]
 + "" Nop
++ "&Calendar%NsCDE/DtCM.t.pm%"              f_Calendar
++ "Cloc&k%NsCDE/Dtclock.t.pm%"              Exec exec xclock -update 1
++ "C&alculator%NsCDE/Dtcalc.t.pm%"          f_TuxCalculator
++ "Task &Manager%NsCDE/Dtload.t.pm%"        f_TuxTaskManager
++ "" Nop
 + "St&yle Manager%NsCDE/Dtstyle.t.pm%"      f_ToggleFvwmModule FvwmScript StyleMgr
 + "&Help%NsCDE/Dthelp.t.pm%"                f_DisplayURL "NsCDE" html/index.html
 + "" Nop
