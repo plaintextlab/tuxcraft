@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# tux-nscde — the NsCDE session: the 90s Unix workstation desktop (CDE) on FVWM3, next to dwm and
+# Hyprland. Floating windows, the CDE front panel and workspaces, its own style managers.
+#   tux-nscde install     build and install NsCDE (needs sudo); pick "tuxcraft (NsCDE)" with F3 at login
+#   tux-nscde uninstall   take it out again (dwm and Hyprland are untouched); also: remove
+#   tux-nscde status
+#   tux-nscde session     the session itself (tux-session nscde): services, then NsCDE
+#
+# NsCDE is in no distro repository: it is built from its release (pinned with its SHA-256 in
+# data/downloads.tsv, key "nscde") into /opt/NsCDE. Its packages: data/packages.tsv, groups x11
+# and nscde. Your NsCDE settings live in ~/.NsCDE (made at the first login; they stay when it is
+# taken out). Its own keys and menus, not tuxcraft's: right click on the desktop for the menu.
+set -uo pipefail
+SHARE=${TUX_SHARE:-/usr/share/tuxcraft}
+# shellcheck source=/dev/null
+. /etc/tuxcraft/session.conf 2>/dev/null
+HOST=${DISTRO:-$(command -v xbps-install >/dev/null && echo void || { command -v pacman >/dev/null && echo arch || echo debian; })}
+ROOT=/opt/NsCDE
+STAMP=$ROOT/.tux-version   # the version built
+XSESSIONS=(/etc/tuxcraft/xsessions/tuxcraft-nscde.desktop /usr/share/xsessions/tuxcraft-nscde.desktop)
+say() { printf '\e[1m::\e[0m %s\n' "$*"; }
+die() { printf 'tux-nscde: %s\n' "$*" >&2; exit 1; }
+installed() { [[ -x $ROOT/bin/nscde ]]; }
+
+# ------------------------------------------------------------------- packages
+pkgs() {
+  local col; case $HOST in arch) col=2 ;; debian) col=3 ;; void) col=4 ;; esac
+  # x11: the X server and its tools (a Hyprland-only install has none); nscde: FVWM3, ksh, the
+  # tools NsCDE calls and the headers of its small C helpers.
+  awk -F'\t' -v c="$col" '($1 == "x11" || $1 == "nscde") && $c != "-" { print $c }' "$SHARE/data/packages.tsv" | tr ' ' '\n' | sed '/^$/d'
+}
+pkg_has() {
+  case $HOST in
+    arch)   pacman -Si "$1" &>/dev/null ;;
+    debian) apt-cache policy "$1" 2>/dev/null | grep 'Candidate: [^(]' >/dev/null ;;
+    void)   xbps-query -R "$1" &>/dev/null ;;
+  esac
+}
+pkg_is_installed() {
+  case $HOST in
+    arch)   pacman -Q "$1" &>/dev/null ;;
+    debian) dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed' ;;
+    void)   xbps-query "$1" &>/dev/null ;;
+  esac
+}
+install_pkgs() {
+  local p want=()
+  [[ $HOST == void ]] && xbps-install -S >/dev/null 2>&1
+  [[ $HOST == debian ]] && apt-get update -qq
+  for p in $(pkgs); do
+    pkg_is_installed "$p" && continue
+    if pkg_has "$p"; then want+=("$p"); else echo "tux-nscde: not in the $HOST repo, skipped: $p" >&2; fi
+  done
+  ((${#want[@]})) || return 0
+  say "Installing: ${want[*]}"
+  case $HOST in
+    arch)   pacman -S --needed --noconfirm "${want[@]}" ;;
+    debian) DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${want[@]}" ;;
+    void)   xbps-install -y "${want[@]}" ;;
+  esac || die "package install failed$([[ $HOST == void || $HOST == arch ]] && echo " (if it says a library is missing or unresolvable: the system is behind on updates; run sysup first)")"
+}
+
+# ------------------------------------------------------------------- build (root)
+build() {
+  [[ $EUID -eq 0 ]] || die "build: run as root"
+  # shellcheck source=/dev/null
+  . "$SHARE/lib/pins.sh" || die "$SHARE/lib/pins.sh is missing (tux-update brings it)"
+  local ver t src
+  ver=$(pin_version nscde) || die "no NsCDE version in $SHARE/data/downloads.tsv (tux-update brings it)"
+  if installed && [[ $(cat "$STAMP" 2>/dev/null) == "$ver" ]]; then
+    echo "tux-nscde: NsCDE $ver is already installed"; return 0
+  fi
+  command -v ksh93 >/dev/null || command -v ksh >/dev/null ||
+    die "NsCDE needs the Korn shell (ksh93), and the $HOST repo had none (see the skipped packages above)"
+  command -v fvwm3 >/dev/null || die "NsCDE needs FVWM3, and the $HOST repo had none (see the skipped packages above)"
+  t=$(mktemp -d) || die "no temp dir"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$t'" RETURN
+  say "Downloading NsCDE $ver"
+  pin_get nscde "$t/nscde.tar.gz" || die "download failed (or its checksum did not match)"
+  tar -xzf "$t/nscde.tar.gz" -C "$t" || die "could not unpack the NsCDE release"
+  src=$(find "$t" -mindepth 1 -maxdepth 1 -type d -name 'NsCDE-*' | head -n1)
+  [[ -n $src && -x $src/configure ]] || die "the NsCDE release has no configure script"
+  say "Building NsCDE $ver into $ROOT"
+  ( cd "$src" &&
+    ./configure --prefix="$ROOT" --with-python-shebang="/usr/bin/env python3" >/dev/null &&
+    make -s >/dev/null &&
+    make -s install >/dev/null ) || die "NsCDE did not build (see the errors above)"
+  # Its make install adds its own login entry, which starts NsCDE without tux-session (no audio,
+  # keyring or session log): tuxcraft's own entry (system_install) is the one to use.
+  rm -f /usr/share/xsessions/nscde.desktop
+  echo "$ver" >"$STAMP"
+  say "Installed NsCDE $ver ($ROOT)"
+}
+
+system_install() {
+  [[ $EUID -eq 0 ]] || die "system: run as root"
+  install_pkgs
+  build
+  local x
+  for x in "${XSESSIONS[@]}"; do
+    mkdir -p "${x%/*}"
+    printf '[Desktop Entry]\nName=tuxcraft (NsCDE)\nComment=The CDE look of 90s Unix workstations, on FVWM3\nExec=tux-session nscde\nType=Application\nDesktopNames=NsCDE\n' >"$x"
+  done
+}
+
+system_remove() {
+  [[ $EUID -eq 0 ]] || die "system-remove: run as root"
+  rm -rf "$ROOT"
+  rm -f "${XSESSIONS[@]}" /usr/share/xsessions/nscde.desktop
+  # tuigreet remembers each user's last session: forget this one.
+  grep -rlE 'tuxcraft-nscde|tux-session nscde' /var/cache/tuigreet 2>/dev/null | xargs -r rm -f
+  # The packages only NsCDE uses (FVWM3, ksh, …) that nothing else installed needs. The X server
+  # (group x11) stays while dwm is installed: it needs it too.
+  local groups=(nscde)
+  [[ -x /usr/local/bin/dwm ]] || groups+=(x11)
+  # shellcheck source=/dev/null
+  ( . "$SHARE/lib/session.sh" && session_load tux-nscde && step "Taking NsCDE out" && session_pkgs_remove "${groups[@]}" ) ||
+    echo "tux-nscde: packages left as they are (lib/session.sh missing: run tux-update)" >&2
+}
+
+# ------------------------------------------------------------------- the session
+# Started by startx (or by tux-session when a display manager started X), inside the session's
+# D-Bus: the services first (tux-autostart nscde), then NsCDE in place of this script.
+wm_session() {
+  installed || die "NsCDE is not installed (tux-nscde install)"
+  dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP 2>/dev/null ||
+    dbus-update-activation-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP 2>/dev/null
+  tux-autostart nscde &
+  exec "$ROOT/bin/nscde"
+}
+
+running() { pgrep -u "$UID" -x fvwm3 >/dev/null; }
+
+case ${1:-} in
+  install)
+    if [[ $EUID -eq 0 ]]; then system_install; exit; fi
+    sudo "$(readlink -f "$0")" system || exit 1
+    say "Done. Log out, press F3 on the login screen and pick \"tuxcraft (NsCDE)\"."
+    say "The first login sets NsCDE up in ~/.NsCDE; right click on the desktop for its menu." ;;
+  system) system_install ;;
+  remove|uninstall)
+    [[ ${XDG_CURRENT_DESKTOP:-} == NsCDE ]] && die "log out of NsCDE first, and run this from dwm, Hyprland or a TTY"
+    installed || die "NsCDE is not installed"
+    if [[ ${2:-} != -y ]]; then
+      echo "This takes out NsCDE ($ROOT), the packages only it uses (FVWM3, ksh, …) and its entry"
+      echo "on the login screen. dwm, Hyprland and your ~/.NsCDE stay; tux-nscde install brings it back."
+      read -rp "Take NsCDE out? [y/N] " a; [[ $a == [yY]* ]] || exit 0
+    fi
+    sudo "$(readlink -f "$0")" system-remove || exit 1
+    [[ $(cat "$HOME/.config/tuxcraft/session" 2>/dev/null) == nscde ]] && rm -f "$HOME/.config/tuxcraft/session"
+    say "NsCDE removed." ;;
+  system-remove) system_remove ;;
+  status)
+    if installed; then echo "NsCDE: installed, $(cat "$STAMP" 2>/dev/null || echo "version unknown") ($ROOT; login screen: F3 -> tuxcraft (NsCDE))"
+    else echo "NsCDE: not installed (tux-nscde install)"; fi
+    if [[ -d $HOME/.NsCDE ]]; then echo "your settings: $HOME/.NsCDE"; fi
+    if running; then echo "running now"; fi ;;
+  session) wm_session ;;
+  *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

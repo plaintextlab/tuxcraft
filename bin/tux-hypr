@@ -189,7 +189,7 @@ hypr_uninstall() {
     echo "This takes out Hyprland and the packages only it uses (hyprlock, hypridle, waybar,"
     echo "fuzzel, …), and its entry on the login screen. dwm and your configs stay; tux-hypr install"
     echo "brings it back as it was."
-    [[ -x /usr/local/bin/dwm ]] || echo "dwm is not installed either: you would have no desktop left (tux-dwm install adds it)."
+    [[ -x /usr/local/bin/dwm || -x /opt/NsCDE/bin/nscde ]] || echo "dwm is not installed either: you would have no desktop left (tux-dwm install adds it)."
     read -rp "Take Hyprland out? [y/N] " a; [[ $a == [yY]* ]] || exit 0
   fi
   as_root system-remove || exit 1

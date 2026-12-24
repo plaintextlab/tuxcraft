@@ -136,9 +136,12 @@ system_remove() {
   rm -f "$PREFIX"/bin/{dwm,dmenu,dmenu_run,dmenu_path,stest,dwmblocks,st} "$PREFIX"/share/man/man1/{dwm,dmenu,stest,st}.1
   rm -f "$STAMP" "${XSESSIONS[@]}"
   # The packages only dwm uses (X server, picom, i3lock, the build's headers, …): those nothing
-  # else installed needs. Shared ones (rofi, dex, …) stay.
+  # else installed needs. Shared ones (rofi, dex, …) stay, and so does the X server (group x11)
+  # while NsCDE is installed (tux-nscde): it needs it too.
+  local groups=(dwm)
+  [[ -x /opt/NsCDE/bin/nscde ]] || groups+=(x11)
   # shellcheck source=/dev/null
-  ( . "$SHARE/lib/session.sh" && session_load tux-dwm && step "Taking dwm out" && session_pkgs_remove x11 dwm ) ||
+  ( . "$SHARE/lib/session.sh" && session_load tux-dwm && step "Taking dwm out" && session_pkgs_remove "${groups[@]}" ) ||
     echo "tux-dwm: packages left as they are (lib/session.sh missing: run tux-update)" >&2
   record del
 }
@@ -242,7 +245,7 @@ case ${1:-} in
       echo "This takes out dwm, dmenu, dwmblocks and st, the packages only dwm uses (the X server,"
       echo "picom, i3lock, …) and its entry on the login screen. Hyprland and your configs stay;"
       echo "tux-dwm install brings it back as it was."
-      command -v Hyprland >/dev/null || echo "Hyprland is not installed either: you would have no desktop left (tux-hypr install adds it)."
+      command -v Hyprland >/dev/null || [[ -x /opt/NsCDE/bin/nscde ]] || echo "Hyprland is not installed either: you would have no desktop left (tux-hypr install adds it)."
       read -rp "Take dwm out? [y/N] " a; [[ $a == [yY]* ]] || exit 0
     fi
     sudo "$(readlink -f "$0")" system-remove || exit 1

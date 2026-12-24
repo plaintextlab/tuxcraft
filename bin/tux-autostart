@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# tux-autostart dwm|hyprland — everything a session needs, started once. Called from ~/.xinitrc
-# or tux-session (dwm) and from Hyprland's config (hl.on("hyprland.start")).
+# tux-autostart dwm|hyprland|nscde — everything a session needs, started once. Called from ~/.xinitrc
+# or tux-session (dwm), from Hyprland's config (hl.on("hyprland.start")) and from tux-nscde session.
 session=${1:-dwm}
 log="$HOME/.local/state/tuxcraft/autostart.log"; mkdir -p "${log%/*}"; exec >>"$log" 2>&1
 echo "--- $(date) $session"
@@ -16,7 +16,7 @@ if [[ ${TUX_LOCK_AT_START:-} == 1 ]]; then
       pgrep -u "$UID" -x 'i3lock|hyprlock' >/dev/null && exit 0
     done
     echo "tux-autostart: no lock screen after autologin; ending the session"
-    case $session in hyprland) tux-hypr quit ;; *) tux-dwm cmd quit ;; esac
+    case $session in hyprland) tux-hypr quit ;; nscde) pkill -u "$UID" -x fvwm3 ;; *) tux-dwm cmd quit ;; esac
   ) &
 fi
 STATE="$HOME/.config/tuxcraft/state"; IDLE_LOCK_MIN=10
@@ -46,6 +46,16 @@ eval "$(gnome-keyring-daemon --start --components=secrets 2>/dev/null)" || true
 rm -f "${XDG_RUNTIME_DIR:-/tmp}/tux-dim" "${XDG_RUNTIME_DIR:-/tmp}/tux-nightlight"
 # tux-gamevm: say so if a drive shared with Windows came back read-only.
 [[ -s /run/tux-gamevm.notice ]] && { sleep 3; notify-send -u critical "Gaming VM" "$(cat /run/tux-gamevm.notice)"; } &
+# NsCDE brings its own desktop: front panel, backdrops, dunst (its own config), tray and XDG
+# autostart. Only the services under it, then: tuxcraft's wallpaper, overview, hot corner, shelf
+# and desktop icons would fight its own.
+if [[ $session == nscde ]]; then
+  command -v udiskie >/dev/null && once udiskie --smart-tray --notify
+  command -v tux-phone >/dev/null && { tux-phone watch & }
+  command -v mpd >/dev/null && tux-music start
+  tux-battery start
+  exit 0
+fi
 # Volume popup for changes made anywhere (bar scroll, mixers), not only the volume keys.
 pgrep -u "$UID" -f 'tux-osd watch' >/dev/null || { tux-osd watch & }
 # Tags (Thunar → Tags): ~/Tags and the side pane follow renames, links and moved files. One per session.

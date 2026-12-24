@@ -475,6 +475,28 @@ blackhole-vl repository once nothing from it is left.
 
 With neither desktop installed, logging in opens a shell instead, with these commands to add one.
 
+## NsCDE (the retro Unix desktop)
+
+An optional third session: [NsCDE](https://github.com/NsCDE/NsCDE), the CDE desktop of 90s Unix
+workstations (Solaris, HP-UX, AIX) rebuilt on FVWM3. `tux-nscde install`, then **F3** on the
+login screen → **tuxcraft (NsCDE)**. The installer does not offer it; add it from dwm, Hyprland
+or a TTY.
+
+- **What it is:** X11 only, floating windows (no tiling), the CDE front panel, named workspaces
+  with their own backdrops, and its own style managers for colours, fonts, backdrops and keys,
+  which also theme GTK and Qt apps. Its own keys and menus, not tuxcraft's: right click on
+  the desktop opens its menu.
+- **Where it comes from:** no distro packages it, so `tux-nscde install` builds the pinned
+  release (`data/downloads.tsv`, checked against its SHA-256) into `/opt/NsCDE`, after installing
+  FVWM3, ksh93 and its tools (`data/packages.tsv`, group `nscde`; plus the X server, group `x11`).
+- **Your settings:** `~/.NsCDE`, made at the first login. It stays when NsCDE is taken out.
+- **What tuxcraft starts under it:** only the background services (audio, keyring, polkit,
+  udiskie, phone, battery: `tux-autostart nscde`). The wallpaper, overview, hot corner, shelf and
+  desktop icons stay out: NsCDE has its own.
+- `tux-nscde uninstall` takes it out again (not from inside it): `/opt/NsCDE`, the login entry
+  and the packages only it uses. The X server stays while dwm is installed, and taking dwm out
+  leaves it while NsCDE is.
+
 ## Hyprland
 
 **dwm and Hyprland** (the default) or **Wayland + Hyprland** in the installer's Desktop question,
@@ -576,6 +598,7 @@ is about as safe as sudo without a password.
 | `tux-dwm install` / `build` / `uninstall` | add the dwm session, rebuild it after editing its config, or take it out ([dwm](#dwm)) |
 | `tux-hypr install` / `uninstall` / `status` | add the Hyprland session or take it out ([Adding or removing a desktop](#adding-or-removing-a-desktop)) |
 | `tux-hypr dispatch\|windows\|layout\|floatall\|pin\|quit\|reload` | the Hyprland session's helper ([Hyprland](#hyprland)) |
+| `tux-nscde install` / `uninstall` / `status` | add the retro NsCDE session (CDE on FVWM3) or take it out ([NsCDE](#nscde-the-retro-unix-desktop)) |
 | `tux-uac on\|off\|status` | Allow / Deny instead of the password for admin rights ([tux-uac](#admin-rights-without-the-password-tux-uac)) |
 | `tux-session-apps apply\|list` | which launchers show in which session ([Each session lists its own apps](#each-session-lists-its-own-apps)) |
 | `tux-gitsetup` | sign in to GitHub once (browser + one-time code, also in Settings → Privacy & security): every repo then clones, pulls and pushes without a password; also sets your commit name and email (offers GitHub's private no-reply address). `status`, `logout` |
