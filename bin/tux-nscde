@@ -229,6 +229,13 @@ wm_session() {
   # Qt apps (Qt 5 and 6) in the CDE look too: their colours and fonts from the GTK theme above,
   # the bevelled Windows style of the time. dwm and Hyprland keep qt5ct (tux-session).
   export QT_QPA_PLATFORMTHEME=gtk3 QT_STYLE_OVERRIDE=Windows
+  # Made again after tuxcraft's fonts or icons changed (NsCDE keeps what it made with the old
+  # ones): the Programs menu's icon copies, and the rofi theme, which holds the font names.
+  local look="SE98 Nimbus" stamp=$HOME/.NsCDE/icons/.tux-look
+  if [[ -d $HOME/.NsCDE && $(cat "$stamp" 2>/dev/null) != "$look" ]]; then
+    rm -f "$HOME"/.NsCDE/icons/24x24-*.png "$HOME/.NsCDE/NsCDE.rasi"
+    mkdir -p "${stamp%/*}" && echo "$look" >"$stamp"
+  fi
   # Pixel copies of the app icons SE98 lacks (icons_setup), for apps installed since.
   [[ -f $ICONS/index.theme ]] && { python3 -I "$SHARE/lib/nscde_retro_icons.py" >/dev/null 2>&1 & }
   dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XCURSOR_THEME XCURSOR_SIZE 2>/dev/null ||
@@ -341,11 +348,19 @@ rofi_theme() {
   mkdir -p "$ROFI_BIN"
   cat >"$ROFI_BIN/rofi" <<EOF
 #!/bin/sh
-# Written by tux-nscde: rofi in NsCDE's colours (NsCDE session only).
+# Written by tux-nscde: rofi in NsCDE's colours (NsCDE session only), with tuxcraft's NsCDE fonts
+# (NsCDE writes its rofi theme with its own font set) and the SE98 icons.
 t=\${FVWM_USERDIR:-\$HOME/.NsCDE}/NsCDE.rasi
+o=\$HOME/.local/state/tuxcraft/nscde-rofi.rasi
 case " \$* " in *" -theme "*|*" -dump-"*|*" -h "*|*" -help "*|*" -v "*|*" -version "*) exec $real "\$@" ;; esac
-[ -f "\$t" ] && exec $real -theme "\$t" "\$@"
-exec $real "\$@"
+[ -f "\$t" ] || exec $real "\$@"
+if [ ! -f "\$o" ] || [ "\$t" -nt "\$o" ]; then
+  if fc-list -q 'Nimbus Sans' 2>/dev/null; then
+    sed -E '/font:/{ /[Mm][Oo][Nn][Oo]/{ s/"[^"]*"/"Nimbus Mono PS 10"/; b; }; /[Ll][Aa][Rr][Gg][Ee]|12"/{ s/"[^"]*"/"Nimbus Sans 12"/; b; }; s/"[^"]*"/"Nimbus Sans 10"/; }' "\$t" >"\$o"
+  else cp "\$t" "\$o"; fi
+fi
+i=''; [ -d /usr/share/icons/SE98-tuxcraft ] && i='-icon-theme SE98-tuxcraft'
+exec $real -theme "\$o" \$i "\$@"
 EOF
   chmod 755 "$ROFI_BIN/rofi"
   export PATH=$ROFI_BIN:$PATH

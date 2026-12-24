@@ -15,3 +15,7 @@ Style Google-chrome !MwmDecor
 # OpaqueMoveSize 0, the CDE way).
 OpaqueMoveSize unlimited
 Style * ResizeOpaque
+
+# Games (Steam and Proton windows: steam_app_*) on the top layer, so the front panel and the Icon
+# Box, which NsCDE keeps on the normal layer and raises, never cover a fullscreen game.
+Style steam_app_* StaysOnTop

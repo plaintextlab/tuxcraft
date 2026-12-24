@@ -30,3 +30,33 @@ DestroyFunc f_TuxTaskManager
 AddToFunc f_TuxTaskManager
 + I Test (x xfce4-taskmanager) Exec exec xfce4-taskmanager
 + I TestRc (NoMatch) Exec exec tux-term --class tux-float-big -e btop
+
+# The Start menu's Programs (NsCDE's Applications menu) with tux-nscde's 90s icons: NsCDE's own
+# function with the SE98 icon theme in place of its own (--theme NsCDE). Its icon copies in
+# ~/.NsCDE/icons (24x24-*.png) are made again when the icon theme changes (tux-nscde session).
+DestroyFunc f_ApplicationsMenu
+AddToFunc f_ApplicationsMenu
++ I Test (!EnvIsSet APPMENU, EnvIsSet XDG_CURRENT_DESKTOP, !EnvMatch XDG_CURRENT_DESKTOP "") \
+    PipeRead 'echo $(echo "SetEnv APPMENU "; echo $(echo $XDG_CURRENT_DESKTOP | tr A-Z a-z))'
++ I Test (!EnvIsSet APPMENU) SetEnv APPMENU nscde
++ I PipeRead "fvwm-menu-desktop -e --enable-mini-icons \
+    --theme SE98-tuxcraft --insert-in-menu m_Applications --include-items none \
+    --app-icon ${NSCDE_DATADIR}/icons/NsCDE/Nominiicon.xpm --menu-type applications \
+    --desktop $[APPMENU] --mini-icon-dir ${FVWM_USERDIR}/icons | uniq"
+
+# NsCDE's rofi (Start menu search, Alt+F12, …) through tux-nscde's rofi, which adds NsCDE's colours
+# with tuxcraft's fonts and icons; NsCDE.rasi is made first if missing, as NsCDE's own does.
+DestroyFunc f_Rofi
+AddToFunc f_Rofi
++ I Test (f $[FVWM_USERDIR]/NsCDE.rasi) Exec exec rofi -show $0
++ I TestRc (NoMatch) f_RofiSetup 3200
++ I TestRc (NoMatch) Schedule 3200 Exec exec rofi -show $0
+
+# Super+F: the window fullscreen (no frame, over the front panel), and back again.
+DestroyFunc f_TuxFullscreen
+AddToFunc f_TuxFullscreen
++ I ThisWindow (Maximized) Maximize False
++ I TestRc (Match) Layer 0 4
++ I TestRc (Match) Break
++ I Maximize fullscreen True
++ I Layer 0 6

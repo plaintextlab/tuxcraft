@@ -6,3 +6,6 @@
 #   (TERMINAL=), the same as Super+Enter in dwm and Hyprland.
 Test (EnvMatch infostore.filemgr true) InfoStoreAdd filemgr thunar
 Test (EnvMatch infostore.terminal xterm) InfoStoreAdd terminal tux-term
+# NsCDE's rofi theme (NsCDE.rasi: its colours and fonts) made at login when missing, not at the
+# first f_Rofi: tuxcraft's rofi menus use it too (tux-nscde's rofi).
+Test (!f $[FVWM_USERDIR]/NsCDE.rasi) Schedule 4000 f_RofiSetup 1500

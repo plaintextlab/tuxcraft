@@ -69,3 +69,5 @@ Silent Key Delete A 4 Exec exec tux-powerprofile
 Silent Key Q WTSF 4 Close
 Silent Key F4 WTSF M Close
 Silent Key Q A S4 Exec exec xkill
+# Super+F: the focused window fullscreen and back (f_TuxFullscreen).
+Silent Key F A 4 f_TuxFullscreen

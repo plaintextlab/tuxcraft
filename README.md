@@ -501,7 +501,7 @@ or a TTY.
   at the first login. `tux-nscde subpanels` fills them again after you install apps.
 - **Keys:** tuxcraft's dwm keys: Super+Enter terminal, Super+E Thunar, Super+B browser, Super+P
   sound output, volume, media and brightness keys, Print screenshots, Super+L lock, Super+Q close,
-  and the rest. NsCDE's own keys stay where they would clash (Super+arrows, Super+Tab,
+  Super+F fullscreen (over the front panel; Steam games always are), and the rest. NsCDE's own keys stay where they would clash (Super+arrows, Super+Tab,
   Super+Escape, Super+F8, Super+F12).
 - **GUI apps, not terminal ones:** where dwm and Hyprland open a terminal app, NsCDE opens a GUI
   app of the era (`Functions.fvwmlocal`): Orage for the calendar (the front panel's clock and date
@@ -515,8 +515,8 @@ or a TTY.
 - **Qt apps:** in the CDE look too: colours and fonts from the GTK theme, Qt's bevelled Windows
   style (`QT_QPA_PLATFORMTHEME=gtk3`, `QT_STYLE_OVERRIDE=Windows`, this session only).
 - **rofi:** every rofi menu (the Start menu's search, Super+O, audio output, emoji, power, …) in
-  NsCDE's colours (`~/.NsCDE/NsCDE.rasi`), through a `rofi` that adds the theme, in this
-  session's PATH only.
+  NsCDE's colours (`~/.NsCDE/NsCDE.rasi`) with Nimbus fonts and SE98 icons, through a `rofi`
+  that adds the theme, in this session's PATH only. The Start menu's Programs uses SE98 too.
 - **Terminal and files:** `tux-term` (kitty) in place of xterm, and Thunar for the front panel's
   Home button and the Start menu (NsCDE sets no file manager); one you pick in
   `~/.NsCDE/NsCDE.conf` wins.
