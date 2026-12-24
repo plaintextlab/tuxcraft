@@ -1,4 +1,4 @@
-# tuxcraft: the Start menu (front panel's Start button and Super+D). Read by NsCDE after its own
+# tuxcraft: the Start menu (front panel's Start button). Read by NsCDE after its own
 # menus (Menus.fvwmconf). "Programs" is NsCDE's Applications menu: every installed app by category.
 DestroyMenu m_TuxStart
 AddToMenu m_TuxStart "Start" Title
@@ -14,6 +14,7 @@ AddToMenu m_TuxStart "Start" Title
 + "Cloc&k%NsCDE/Dtclock.t.pm%"              Exec exec xclock -update 1
 + "C&alculator%NsCDE/Dtcalc.t.pm%"          f_TuxCalculator
 + "Task &Manager%NsCDE/Dtload.t.pm%"        f_TuxTaskManager
++ "M&usic Player%NsCDE/Dtaudio.t.pm%"        f_TuxMusic
 + "" Nop
 + "St&yle Manager%NsCDE/Dtstyle.t.pm%"      f_ToggleFvwmModule FvwmScript StyleMgr
 + "&Help%NsCDE/Dthelp.t.pm%"                f_DisplayURL "NsCDE" html/index.html

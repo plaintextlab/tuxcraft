@@ -236,12 +236,46 @@ wm_session() {
     rm -f "$HOME"/.NsCDE/icons/24x24-*.png "$HOME/.NsCDE/NsCDE.rasi"
     mkdir -p "${stamp%/*}" && echo "$look" >"$stamp"
   fi
+  music_player_setup &
   # Pixel copies of the app icons SE98 lacks (icons_setup), for apps installed since.
   [[ -f $ICONS/index.theme ]] && { python3 -I "$SHARE/lib/nscde_retro_icons.py" >/dev/null 2>&1 & }
   dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XCURSOR_THEME XCURSOR_SIZE 2>/dev/null ||
     dbus-update-activation-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XCURSOR_THEME XCURSOR_SIZE 2>/dev/null
   tux-autostart nscde &
   exec "$ROOT/bin/nscde"
+}
+
+# Audacious, NsCDE's music player, once: its Winamp-style skinned interface (skins-qt) with a
+# Winamp 2.9 skin at double size with its playlist, and the music folder (tux-music's, else
+# ~/Music) in that playlist.
+# Its plugin registry, where the interface is chosen, is made by a headless first run.
+# Your own changes in Audacious stay: this runs only until ~/.config/audacious/.tuxcraft exists.
+music_player_setup() {
+  local dir=$HOME/.config/audacious reg music skin=/usr/share/audacious/Skins/Winamp2.9 tmp
+  command -v audacious >/dev/null && command -v audtool >/dev/null || return 0
+  [[ -e $dir/.tuxcraft ]] && return 0
+  pgrep -u "$(id -u)" -x audacious >/dev/null && return 0
+  reg=$dir/plugin-registry
+  music=$(sed -n 's/^music_directory[[:space:]]*"\(.*\)"/\1/p' "$HOME/.config/mpd/music.conf" 2>/dev/null)
+  [[ -d $music ]] || music=$(xdg-user-dir MUSIC 2>/dev/null)
+  [[ -d $music && $music != "$HOME" ]] || music=$HOME/Music
+  audacious -H >/dev/null 2>&1 &
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.5; audtool version >/dev/null 2>&1 && break; done
+  [[ -d $music ]] && audtool playlist-addurl "file://$music" >/dev/null 2>&1 && sleep 2
+  audtool shutdown >/dev/null 2>&1; wait
+  [[ -f $reg ]] || return 0
+  tmp=$(mktemp "$reg.XXXXXX") || return 0
+  # The interface plugins: an entry starts with "iface <path>" and ends with "enabled 0|1".
+  awk '$1 ~ /^[a-z]+$/ && NF == 2 && $2 ~ /^\// { cur = $2 }
+       $1 == "enabled" { if (cur ~ /\/skins-qt\.so$/) $2 = 1; else if (cur ~ /\/(qtui|gtkui|skins)\.so$/) $2 = 0 }
+       { print }' "$reg" >"$tmp" && mv -f "$tmp" "$reg" || { rm -f "$tmp"; return 0; }
+  if [[ -d $skin ]] && ! grep -q '^\[skins\]' "$dir/config" 2>/dev/null; then
+    # The player with its playlist docked below it (232 px high at double size), right of the pager.
+    printf '\n[skins]\nskin=%s\ndouble_size=TRUE\nplaylist_visible=TRUE\nplayer_x=420\nplayer_y=60\nplaylist_x=420\nplaylist_y=292\n' \
+      "$skin" >>"$dir/config"
+  fi
+  echo "Written by tux-nscde (music_player_setup). Delete to set Audacious up again." >"$dir/.tuxcraft"
 }
 
 # tuxcraft's additions to NsCDE (data/nscde): the Start menu and its front panel button (the

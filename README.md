@@ -493,9 +493,10 @@ or a TTY.
 - **What tuxcraft starts under it:** only the background services (audio, keyring, polkit,
   udiskie, phone, battery: `tux-autostart nscde`). The wallpaper, overview, hot corner, shelf and
   desktop icons stay out: NsCDE has its own.
-- **Start menu:** the fifth launcher on the front panel (in place of NsCDE's mail checker), or
-  **Super+D**: search apps (rofi), Programs (every installed app by category), terminal, files,
-  browser, Style Manager, lock, log out. Middle click on the button goes straight to the search.
+- **Start menu:** the fifth launcher on the front panel (in place of NsCDE's mail checker):
+  search apps (rofi), Programs (every installed app by category), terminal, files, browser,
+  Style Manager, lock, log out. Middle click on the button goes straight to the search.
+  **Super+D** opens the app search (rofi) directly, as in dwm and Hyprland.
 - **Subpanels:** the arrows above the front panel's buttons open your installed apps by category
   (Internet, Games, Office and Files, Tools, Hardware, Settings, Graphics and Multimedia), filled
   at the first login. `tux-nscde subpanels` fills them again after you install apps.
@@ -506,10 +507,12 @@ or a TTY.
 - **GUI apps, not terminal ones:** where dwm and Hyprland open a terminal app, NsCDE opens a GUI
   app of the era (`Functions.fvwmlocal`): Orage for the calendar (the front panel's clock and date
   buttons, Super+K), xclock (Super+Shift+C), galculator (Super+C), xfce4-taskmanager
-  (Super+Ctrl+M, Ctrl+Shift+Escape), pavucontrol-qt (Super+Ctrl+A), nm-connection-editor
+  (Super+Ctrl+M, Ctrl+Shift+Escape), Audacious with its Winamp 2.9 skin and your music folder
+  in its playlist (Super+M), pavucontrol-qt (Super+Ctrl+A), nm-connection-editor
   (Super+Ctrl+N), Blueman (Super+Ctrl+B) and NsCDE's Style Manager (Super+I). The Start menu
-  has the calendar, clock, calculator and task manager too. These apps are listed in NsCDE's
-  launchers only, not in dwm's or Hyprland's (`data/session-apps.tsv`, `tux-session-apps`).
+  has the calendar, clock, calculator, task manager and music player too. These apps are listed
+  in NsCDE's launchers only, not in dwm's or Hyprland's (`data/session-apps.tsv`,
+  `tux-session-apps`).
 - **Minimized windows:** NsCDE's Icon Box (bottom left) lists them; click one to bring it back.
   Every open window: middle click on the desktop, Ctrl+Escape or Super+O.
 - **Qt apps:** in the CDE look too: colours and fonts from the GTK theme, Qt's bevelled Windows

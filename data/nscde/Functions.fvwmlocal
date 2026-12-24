@@ -60,3 +60,10 @@ AddToFunc f_TuxFullscreen
 + I TestRc (Match) Break
 + I Maximize fullscreen True
 + I Layer 0 6
+
+# Super+M: Audacious, Winamp-style (tux-nscde's music_player_setup), shown again if it runs;
+# the terminal player (tux-music) without it.
+DestroyFunc f_TuxMusic
+AddToFunc f_TuxMusic
++ I Test (x audacious) Exec exec audacious --show-main-window
++ I TestRc (NoMatch) Exec exec tux-term --class tux-float-big -e tux-music player
