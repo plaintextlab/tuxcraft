@@ -1,6 +1,11 @@
 # tuxcraft: GUI apps of the CDE era in NsCDE, where dwm and Hyprland open terminal ones. Read by
 # NsCDE after its own functions; also used by Keybindings.fvwmlocal and the Start menu.
 
+# The Icon Box: a strip of the minimized windows (click one to bring it back), in place of icons
+# on the desktop. NsCDE.conf has it off ("iconbox 0"); set here, the first file of tuxcraft's
+# NsCDE reads before it starts the box. Delete this line to have it off again.
+InfoStoreAdd iconbox 1
+
 # The calendar, for the front panel's clock and date buttons (NsCDE leaves f_Calendar unset: it
 # only says so) and Super+K: Orage, its window shown or hidden with each click.
 DestroyFunc f_Calendar
@@ -13,6 +18,12 @@ DestroyFunc f_TuxCalculator
 AddToFunc f_TuxCalculator
 + I Test (x galculator) Exec exec galculator
 + I TestRc (NoMatch) Exec exec tux-term --class tux-calc -e tux-calc
+
+# The mixer: pavucontrol-qt (Qt, so in the CDE look: QT_STYLE_OVERRIDE, tux-nscde session).
+DestroyFunc f_TuxMixer
+AddToFunc f_TuxMixer
++ I Test (x pavucontrol-qt) Exec exec pavucontrol-qt
++ I TestRc (NoMatch) Exec exec tux-term --class tux-float -e tux-mixer
 
 # The task manager: xfce4-taskmanager (GTK). NsCDE's Process Manager only runs its own services.
 DestroyFunc f_TuxTaskManager

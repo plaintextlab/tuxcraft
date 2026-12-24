@@ -226,6 +226,9 @@ wm_session() {
   user_defaults
   gtk_settings
   rofi_theme
+  # Qt apps (Qt 5 and 6) in the CDE look too: their colours and fonts from the GTK theme above,
+  # the bevelled Windows style of the time. dwm and Hyprland keep qt5ct (tux-session).
+  export QT_QPA_PLATFORMTHEME=gtk3 QT_STYLE_OVERRIDE=Windows
   # Pixel copies of the app icons SE98 lacks (icons_setup), for apps installed since.
   [[ -f $ICONS/index.theme ]] && { python3 -I "$SHARE/lib/nscde_retro_icons.py" >/dev/null 2>&1 & }
   dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XCURSOR_THEME XCURSOR_SIZE 2>/dev/null ||
@@ -354,6 +357,7 @@ case ${1:-} in
   install)
     if [[ $EUID -eq 0 ]]; then system_install; exit; fi
     sudo "$(readlink -f "$0")" system || exit 1
+    tux-session-apps apply   # its own apps (Orage, galculator, …) out of dwm's and Hyprland's launchers
     say "Done. Log out, press F3 on the login screen and pick \"tuxcraft (NsCDE)\"."
     say "The first login sets NsCDE up in ~/.NsCDE; right click on the desktop for its menu." ;;
   system) system_install ;;

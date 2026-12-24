@@ -2,8 +2,8 @@
 # tux-session-apps [apply|list] — each session lists only its own apps in the app launcher.
 #   apply   (tux-autostart, every login) writes a copy of every launcher listed in
 #           data/session-apps.tsv (and ~/.config/tuxcraft/session-apps.tsv, which wins) into
-#           ~/.local/share/applications with OnlyShowIn=dwm; or OnlyShowIn=Hyprland; — rofi,
-#           fuzzel and j4-dmenu-desktop then leave it out of the other session's launcher.
+#           ~/.local/share/applications with OnlyShowIn=dwm;, Hyprland; or NsCDE; — rofi, fuzzel,
+#           j4-dmenu-desktop and NsCDE's menus then leave it out of the other sessions' launchers.
 #           Made fresh each time, so package updates come through; launchers you made yourself
 #           in ~/.local/share/applications are left alone.
 #   list    what goes where
@@ -19,7 +19,7 @@ rules() {
     awk -F'\t' 'NF >= 2 && $1 !~ /^#/ && !seen[$1]++ { print $1 "\t" $2 }'
 }
 
-# dwm,hyprland -> "dwm;Hyprland;" (the names in XDG_CURRENT_DESKTOP). Older lines (i3, sway,
+# dwm,hyprland,nscde -> "dwm;Hyprland;NsCDE;" (the names in XDG_CURRENT_DESKTOP). Older lines (i3, sway,
 # xfce: the sessions tuxcraft had before) are skipped.
 desktops() {
   local s out=''
@@ -27,6 +27,7 @@ desktops() {
     case ${s,,} in
       dwm) out+='dwm;' ;;
       hyprland) out+='Hyprland;' ;;
+      nscde) out+='NsCDE;' ;;
     esac
   done
   printf '%s' "$out"

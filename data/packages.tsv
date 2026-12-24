@@ -120,7 +120,7 @@ nscde	imagemagick xorg-xdpyinfo xorg-xprop xorg-xrdb xorg-xset xdotool xclip	ima
 nscde	xterm stalonetray xsettingsd xscreensaver dunst rofi qt5ct gettext	xterm stalonetray xsettingsd xscreensaver dunst rofi qt5ct gettext	xterm stalonetray xsettingsd xscreensaver dunst rofi qt5ct gettext
 nscde	libx11 libxext libxpm ttf-dejavu	cpp libx11-dev libxext-dev libxpm-dev fonts-dejavu-core	libX11-devel libXext-devel libXpm-devel dejavu-fonts-ttf
 nscde	gsfonts xorg-xsetroot	fonts-urw-base35 x11-xserver-utils	gsfonts xsetroot
-nscde	orage xorg-xclock galculator xfce4-taskmanager pavucontrol blueman network-manager-applet	orage x11-apps galculator xfce4-taskmanager pavucontrol blueman network-manager-gnome	orage xclock galculator xfce4-taskmanager pavucontrol blueman network-manager-applet
+nscde	orage xorg-xclock galculator xfce4-taskmanager pavucontrol-qt blueman network-manager-applet	orage x11-apps galculator xfce4-taskmanager pavucontrol-qt blueman network-manager-gnome	orage xclock galculator xfce4-taskmanager pavucontrol-qt blueman network-manager-applet
 
 # ---- tui: the terminal app suite
 tui	btop	btop	btop

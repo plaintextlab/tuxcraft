@@ -54,6 +54,7 @@ if [[ $session == nscde ]]; then
   command -v tux-phone >/dev/null && { tux-phone watch & }
   command -v mpd >/dev/null && tux-music start
   tux-battery start
+  tux-session-apps apply   # its own apps only here, dwm's and Hyprland's only there
   exit 0
 fi
 # Volume popup for changes made anywhere (bar scroll, mixers), not only the volume keys.

@@ -26,7 +26,7 @@ Silent Key period A 4 Exec exec tux-emoji
 Silent Key U A 4 Exec exec tux-term --class tux-float-big -e sysup --pause
 Silent Key N A C4 Exec exec nm-connection-editor
 Silent Key B A C4 Exec exec blueman-manager
-Silent Key A A C4 Exec exec pavucontrol
+Silent Key A A C4 f_TuxMixer
 Silent Key M A C4 f_TuxTaskManager
 Silent Key Escape A CS f_TuxTaskManager
 

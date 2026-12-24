@@ -506,9 +506,14 @@ or a TTY.
 - **GUI apps, not terminal ones:** where dwm and Hyprland open a terminal app, NsCDE opens a GUI
   app of the era (`Functions.fvwmlocal`): Orage for the calendar (the front panel's clock and date
   buttons, Super+K), xclock (Super+Shift+C), galculator (Super+C), xfce4-taskmanager
-  (Super+Ctrl+M, Ctrl+Shift+Escape), pavucontrol (Super+Ctrl+A), nm-connection-editor
+  (Super+Ctrl+M, Ctrl+Shift+Escape), pavucontrol-qt (Super+Ctrl+A), nm-connection-editor
   (Super+Ctrl+N), Blueman (Super+Ctrl+B) and NsCDE's Style Manager (Super+I). The Start menu
-  has the calendar, clock, calculator and task manager too.
+  has the calendar, clock, calculator and task manager too. These apps are listed in NsCDE's
+  launchers only, not in dwm's or Hyprland's (`data/session-apps.tsv`, `tux-session-apps`).
+- **Minimized windows:** NsCDE's Icon Box (bottom left) lists them; click one to bring it back.
+  Every open window: middle click on the desktop, Ctrl+Escape or Super+O.
+- **Qt apps:** in the CDE look too: colours and fonts from the GTK theme, Qt's bevelled Windows
+  style (`QT_QPA_PLATFORMTHEME=gtk3`, `QT_STYLE_OVERRIDE=Windows`, this session only).
 - **rofi:** every rofi menu (the Start menu's search, Super+O, audio output, emoji, power, …) in
   NsCDE's colours (`~/.NsCDE/NsCDE.rasi`), through a `rofi` that adds the theme, in this
   session's PATH only.
@@ -561,11 +566,12 @@ Hyprland 0.55 or newer, configured in Lua.
 
 Apps that only make sense in one session do not show up in the other's launcher: X11 tools
 (picom, arandr, st, xterm, feh…) only in dwm, Hyprland's own helpers and Wayland tools
-(hyprpicker, the share picker, nwg-displays…) only in Hyprland. At every login
+(hyprpicker, the share picker, nwg-displays…) only in Hyprland, and NsCDE's GUI apps (Orage,
+galculator, xfce4-taskmanager, pavucontrol-qt, Blueman) only in NsCDE. At every login
 `tux-session-apps` writes a copy of each listed launcher into `~/.local/share/applications`
 with `OnlyShowIn=`, which rofi, fuzzel and j4-dmenu-desktop follow. The list:
 `data/session-apps.tsv`; your own additions (they win) in `~/.config/tuxcraft/session-apps.tsv`,
-one `name.desktop<TAB>dwm` or `name.desktop<TAB>hyprland` per line. Only launchers are hidden:
+one `name.desktop<TAB>dwm`, `<TAB>hyprland` or `<TAB>nscde` per line. Only launchers are hidden:
 every app still runs from a terminal or a key. `tux-session-apps list` shows what goes where.
 
 ## Admin rights without the password (`tux-uac`)
