@@ -493,6 +493,16 @@ or a TTY.
 - **What tuxcraft starts under it:** only the background services (audio, keyring, polkit,
   udiskie, phone, battery: `tux-autostart nscde`). The wallpaper, overview, hot corner, shelf and
   desktop icons stay out: NsCDE has its own.
+- **Start menu:** the fifth launcher on the front panel (in place of NsCDE's mail checker), or
+  **Super+D**: search apps (rofi), Programs (every installed app by category), terminal, files,
+  browser, Style Manager, lock, log out. Middle click on the button goes straight to the search.
+- **Files:** Thunar, for the front panel's Home button and the Start menu (NsCDE sets no file
+  manager; one you pick in `~/.NsCDE/NsCDE.conf` wins).
+- **Icons:** GTK apps (Thunar, …) use NsCDE's own CDE-style icons in this session, with Papirus
+  filling the gaps (`NsCDE-tuxcraft`). Only here: dwm and Hyprland keep Papirus-Dark.
+- These additions are files in `~/.NsCDE` (`Menus.fvwmlocal`, `Keybindings.fvwmlocal`,
+  `FrontPanel.actions`, `Init.fvwmlocal`, from `data/nscde`), copied at login only when missing:
+  edit them freely, or delete one to get tuxcraft's back.
 - `tux-nscde uninstall` takes it out again (not from inside it): `/opt/NsCDE`, the login entry
   and the packages only it uses. The X server stays while dwm is installed, and taking dwm out
   leaves it while NsCDE is.

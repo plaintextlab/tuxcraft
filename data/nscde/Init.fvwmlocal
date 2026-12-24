@@ -1,0 +1,4 @@
+# tuxcraft: NsCDE leaves the file manager unset ("true" does nothing), so the front panel's Home
+# button and the Start menu's Files opened nothing. Thunar (tuxcraft's) when nothing else is set;
+# a file manager picked in NsCDE.conf stays. Read by NsCDE after NsCDE.conf.
+Test (EnvMatch infostore.filemgr true) InfoStoreAdd filemgr thunar

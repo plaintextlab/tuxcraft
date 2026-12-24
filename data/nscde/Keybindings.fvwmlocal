@@ -1,0 +1,3 @@
+# tuxcraft: Super+D opens the Start menu (the app launcher key in dwm and Hyprland too).
+# Read by NsCDE after its own key bindings.
+Silent Key D A 4 Menu m_TuxStart Root c c

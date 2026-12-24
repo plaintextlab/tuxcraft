@@ -10,6 +10,8 @@
 # data/downloads.tsv, key "nscde") into /opt/NsCDE. Its packages: data/packages.tsv, groups x11
 # and nscde. Your NsCDE settings live in ~/.NsCDE (made at the first login; they stay when it is
 # taken out). Its own keys and menus, not tuxcraft's: right click on the desktop for the menu.
+# tuxcraft adds a Start menu (front panel's fifth launcher, Super+D), Thunar as the file manager
+# and NsCDE's icons for GTK apps in this session (data/nscde, copied to ~/.NsCDE when missing).
 set -uo pipefail
 SHARE=${TUX_SHARE:-/usr/share/tuxcraft}
 # shellcheck source=/dev/null
@@ -121,11 +123,29 @@ menu_remove() {
   return 0
 }
 
+# NsCDE's own icon theme (CDE-style, /opt/NsCDE/share/icons/NsCDE) for GTK apps in the NsCDE
+# session (gtk_settings), as NsCDE-tuxcraft: the same icon folders, linked, with Papirus then
+# Adwaita filling the icons it lacks (NsCDE's own index.theme falls back to KDE/MATE themes
+# tuxcraft does not install).
+ICONS=/usr/share/icons/NsCDE-tuxcraft
+icons_setup() {
+  local src=$ROOT/share/icons/NsCDE d
+  [[ -f $src/index.theme ]] || return 0
+  rm -rf "$ICONS"; mkdir -p "$ICONS"
+  for d in "$src"/*/; do d=${d%/}; ln -s "$d" "$ICONS/${d##*/}"; done
+  sed -e 's/^Name=.*/Name=NsCDE-tuxcraft/' \
+      -e 's/^Comment=.*/Comment=NsCDE icons (CDE look), Papirus where they have none (tux-nscde)/' \
+      -e 's/^Inherits=.*/Inherits=Papirus,Adwaita,hicolor/' "$src/index.theme" >"$ICONS/index.theme"
+  command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qf "$ICONS" 2>/dev/null
+  return 0
+}
+
 system_install() {
   [[ $EUID -eq 0 ]] || die "system: run as root"
   install_pkgs
   build
   menu_setup
+  icons_setup
   local x
   for x in "${XSESSIONS[@]}"; do
     mkdir -p "${x%/*}"
@@ -138,6 +158,7 @@ system_remove() {
   rm -rf "$ROOT"
   rm -f "${XSESSIONS[@]}" /usr/share/xsessions/nscde.desktop
   menu_remove
+  rm -rf "$ICONS"
   # tuigreet remembers each user's last session: forget this one.
   grep -rlE 'tuxcraft-nscde|tux-session nscde' /var/cache/tuigreet 2>/dev/null | xargs -r rm -f
   # The packages only NsCDE uses (FVWM3, ksh, …) that nothing else installed needs. The X server
@@ -156,8 +177,37 @@ wm_session() {
   installed || die "NsCDE is not installed (tux-nscde install)"
   dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP 2>/dev/null ||
     dbus-update-activation-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP 2>/dev/null
+  user_defaults
+  gtk_settings
   tux-autostart nscde &
   exec "$ROOT/bin/nscde"
+}
+
+# tuxcraft's additions to NsCDE (data/nscde): the Start menu and its front panel button (the
+# fifth launcher), Super+D for it, Thunar as the file manager when none is set. NsCDE reads
+# ~/.NsCDE/NAME.fvwmlocal after its own NAME config, and FrontPanel.actions button by button.
+# Copied only where missing: your own changes to them stay.
+user_defaults() {
+  local f
+  mkdir -p "$HOME/.NsCDE"
+  for f in "$SHARE"/data/nscde/*; do
+    [[ -f $f && ! -e $HOME/.NsCDE/${f##*/} ]] && cp "$f" "$HOME/.NsCDE/"
+  done
+  return 0
+}
+
+# GTK apps (Thunar, …) get NsCDE's icons in this session only: on X11 they take their settings
+# from xsettingsd ahead of ~/.config/gtk-3.0/settings.ini, which dwm and Hyprland share. The same
+# settings as tux-theme's xsettingsd.conf (theme, font, cursor), with NsCDE-tuxcraft as the icon
+# theme (icons_setup). Written at each login, so a tux-theme change follows.
+gtk_settings() {
+  command -v xsettingsd >/dev/null && [[ -d $ICONS ]] || return 0
+  local src=$HOME/.config/xsettingsd/xsettingsd.conf conf=$HOME/.local/state/tuxcraft/nscde-xsettingsd.conf
+  mkdir -p "${conf%/*}"
+  { echo "# Written by tux-nscde at each NsCDE login, from $src (icon theme: NsCDE's)."
+    [[ -f $src ]] && grep -v '^Net/IconThemeName' "$src"
+    echo 'Net/IconThemeName "NsCDE-tuxcraft"'; } >"$conf"
+  pgrep -u "$UID" -x xsettingsd >/dev/null || { xsettingsd -c "$conf" >/dev/null 2>&1 & }
 }
 
 running() { pgrep -u "$UID" -x fvwm3 >/dev/null; }

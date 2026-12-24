@@ -1,0 +1,6 @@
+# tuxcraft: the fifth launcher (NsCDE's mail checker by default) is the Start button.
+# Lines here replace NsCDE's own (defaults/FrontPanel.actions) for the same button only.
+# Button, Icon, MouseBtn, CheckFor/NOCHK, Command
+Btn5,NsCDE/Fpapps.l.pm,M1,FVWM,f_TuxStart
+Btn5,,M2,FVWM,f_Rofi drun
+Btn5,,M3,FVWM,f_FrontPanelPropsMenu 5 Start

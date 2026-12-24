@@ -1,0 +1,23 @@
+# tuxcraft: the Start menu (front panel's Start button and Super+D). Read by NsCDE after its own
+# menus (Menus.fvwmconf). "Programs" is NsCDE's Applications menu: every installed app by category.
+DestroyMenu m_TuxStart
+AddToMenu m_TuxStart "Start" Title
++ "&Search apps...%NsCDE/Dtexec.t.pm%"       f_Rofi drun
++ "" Nop
++ "&Programs%NsCDE/Dtapps.t.pm%"            Popup m_Applications
++ "" Nop
++ "&Terminal%NsCDE/Dtterm.t.pm%"            Exec exec $[infostore.terminal]
++ "&Files%NsCDE/Dthome.t.pm%"               Exec exec $[infostore.filemgr]
++ "&Web Browser%NsCDE/Dtwebbr.t.pm%"        Exec exec $[infostore.browser]
++ "" Nop
++ "St&yle Manager%NsCDE/Dtstyle.t.pm%"      f_ToggleFvwmModule FvwmScript StyleMgr
++ "&Help%NsCDE/Dthelp.t.pm%"                f_DisplayURL "NsCDE" html/index.html
++ "" Nop
++ "&Lock Screen%NsCDE/Fplock.t.pm%"         f_Xscreensaver -lock
++ "Log &Out...%NsCDE/Fpexit.t.pm%"          f_RunQuickScriptDialog SysActionDialog 1
+ChangeMenuStyle XDGAppMenu m_TuxStart
+
+# Opens it with its bottom edge at the pointer, so it rises out of the front panel.
+DestroyFunc f_TuxStart
+AddToFunc f_TuxStart
++ I Menu m_TuxStart Mouse 0 -100m
