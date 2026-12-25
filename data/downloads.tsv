@@ -103,6 +103,3 @@ cursor:catppuccin-mocha-yellow-cursors	fixed	v2.0.0	https://github.com/catppucci
 # Bootstrap of Debian / Void from a host that is not Debian / Void (the tuxcraft ISO, for one).
 debian-keyring	debian:trixie/debian-archive-keyring	pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb	https://deb.debian.org/debian/{v}	9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac
 xbps-static	void-static	0.60.4_1	https://repo-default.voidlinux.org/static/xbps-static-static-{v}.x86_64-musl.tar.xz	603b3c55e9cabd5af79b461b929b14e1556a443c97b5714d188681c2172d9e28
-nscde	latest:NsCDE/NsCDE	2.3	https://github.com/NsCDE/NsCDE/releases/download/{v}/NsCDE-{V}.tar.gz	b916aa949e51ecb48600e381fbf251542cefb4e35a057a721cac39bcdb01a6ae
-chicago95	latest:grassmunk/Chicago95	v3.0.1	https://github.com/grassmunk/Chicago95/archive/refs/tags/{v}.tar.gz	ddf0e35c00899ce0cea752db09f71d1e28ec3caf15e0653838c0d7b3bc5e043a
-se98	latest:nestoris/Win98SE	v0.2.17	https://github.com/nestoris/Win98SE/releases/download/{v}/SE98.tar.bz2	ab66ab6690f038abba1fcce1222b82525b9e5d135eafc2ea3c24b942ad05add6

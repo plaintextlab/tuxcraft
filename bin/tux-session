@@ -1,6 +1,6 @@
 #!/bin/sh
-# tux-session [dwm|hyprland|nscde] — started by the login screen. Sets up the environment, then
-# launches dwm or NsCDE (through startx) or Hyprland. Log: ~/.local/state/tuxcraft/session.log
+# tux-session [dwm|hyprland] — started by the login screen. Sets up the environment, then
+# launches dwm (through startx) or Hyprland. Log: ~/.local/state/tuxcraft/session.log
 # (the session before: session.log.old)
 [ -f /etc/tuxcraft/session.conf ] && . /etc/tuxcraft/session.conf
 session=${1:-${SESSION:-dwm}}
@@ -10,11 +10,9 @@ session=${1:-${SESSION:-dwm}}
 # on this console with the way to add one (exit goes back to the login screen).
 have_dwm() { [ -x /usr/local/bin/dwm ]; }
 have_hypr() { command -v Hyprland >/dev/null 2>&1 || command -v start-hyprland >/dev/null 2>&1; }
-have_nscde() { [ -x /opt/NsCDE/bin/nscde ]; }
 case $session in
-  hyprland|sway) have_hypr || { if have_dwm; then session=dwm; elif have_nscde; then session=nscde; else session=none; fi; } ;;
-  nscde)         have_nscde || { if have_dwm; then session=dwm; elif have_hypr; then session=hyprland; else session=none; fi; } ;;
-  *)             have_dwm || { if have_hypr; then session=hyprland; elif have_nscde; then session=nscde; else session=none; fi; } ;;
+  hyprland|sway) have_hypr || { if have_dwm; then session=dwm; else session=none; fi; } ;;
+  *)             have_dwm || { if have_hypr; then session=hyprland; else session=none; fi; } ;;
 esac
 if [ "$session" = none ]; then
   clear 2>/dev/null
@@ -24,10 +22,9 @@ if [ "$session" = none ]; then
 
     tux-dwm install     dwm on X11: light and fast, the classic tuxcraft desktop
     tux-hypr install    Hyprland on Wayland: animated, rounded, see-through (the glass look)
-    tux-nscde install   NsCDE on X11: the 90s Unix workstation look (CDE), floating windows
 
   Then type exit and pick it on the login screen with F3.
-  Taking one out again: tux-dwm uninstall, tux-hypr uninstall, tux-nscde uninstall.
+  Taking one out again: tux-dwm uninstall, tux-hypr uninstall.
 
 EOF
   export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
@@ -80,21 +77,6 @@ case $session in
     fi
     # shellcheck disable=SC2086
     exec $wrap Hyprland
-    ;;
-  nscde)
-    # NsCDE: the CDE look on FVWM3 (tux-nscde). tux-nscde session starts tux-autostart nscde
-    # (only the services under the desktop: NsCDE runs its own panel, backdrops, dunst and tray)
-    # inside this D-Bus session, then NsCDE.
-    export XDG_CURRENT_DESKTOP=NsCDE XDG_SESSION_DESKTOP=NsCDE XDG_SESSION_TYPE=x11
-    if [ -n "$DISPLAY" ]; then            # a display manager already started X
-      # shellcheck disable=SC2086
-      exec $wrap tux-nscde session
-    fi
-    vt=''
-    [ -n "$XDG_VTNR" ] && vt="vt$XDG_VTNR"
-    # startx wants the client by its full path.
-    # shellcheck disable=SC2086
-    exec $wrap startx "$(command -v tux-nscde)" session -- $vt -keeptty
     ;;
   *)
     # dwm: BreadOnPenguins' look, tuxcraft's keys.

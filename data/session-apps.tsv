@@ -1,7 +1,7 @@
-# Launchers shown in one session only: dwm (X11), hyprland (Wayland) or nscde (NsCDE).
-# tux-session-apps writes a copy of each into ~/.local/share/applications with OnlyShowIn= at
-# every login, so the app launchers of the other sessions do not list it. Only launchers are hidden: everything still runs.
-# desktop-id<TAB>sessions it shows in (dwm, hyprland, nscde, or several: dwm,hyprland)
+# Launchers shown in one session only: dwm (X11) or hyprland (Wayland). tux-session-apps writes
+# a copy of each into ~/.local/share/applications with OnlyShowIn= at every login, so the app
+# launcher of the other session does not list it. Only launchers are hidden: everything still runs.
+# desktop-id<TAB>sessions it shows in (dwm, hyprland, or both: dwm,hyprland)
 # Your own additions: ~/.config/tuxcraft/session-apps.tsv (same format; it wins), then log in again
 # or run: tux-session-apps apply
 # Not listed = shown in both: browser, Steam, LibreOffice, mpv, Thunar, the TUI apps, ...
@@ -27,12 +27,3 @@ hyprpolkitagent.desktop	hyprland
 nwg-look.desktop	hyprland
 nwg-displays.desktop	hyprland
 wdisplays.desktop	hyprland
-# --- NsCDE only (tux-nscde): its GUI apps of the CDE era, where dwm and Hyprland use terminal ones
-org.xfce.orage.desktop	nscde
-org.xfce.orage-settings.desktop	nscde
-galculator.desktop	nscde
-xfce4-taskmanager.desktop	nscde
-audacious.desktop	nscde
-pavucontrol-qt.desktop	nscde
-blueman-manager.desktop	nscde
-blueman-adapters.desktop	nscde

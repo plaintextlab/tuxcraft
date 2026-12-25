@@ -475,76 +475,6 @@ blackhole-vl repository once nothing from it is left.
 
 With neither desktop installed, logging in opens a shell instead, with these commands to add one.
 
-## NsCDE (the retro Unix desktop)
-
-An optional third session: [NsCDE](https://github.com/NsCDE/NsCDE), the CDE desktop of 90s Unix
-workstations (Solaris, HP-UX, AIX) rebuilt on FVWM3. `tux-nscde install`, then **F3** on the
-login screen → **tuxcraft (NsCDE)**. The installer does not offer it; add it from dwm, Hyprland
-or a TTY.
-
-- **What it is:** X11 only, floating windows (no tiling), the CDE front panel, named workspaces
-  with their own backdrops, and its own style managers for colours, fonts, backdrops and keys,
-  which also theme GTK and Qt apps. Its own keys and menus, not tuxcraft's: right click on
-  the desktop opens its menu.
-- **Where it comes from:** no distro packages it, so `tux-nscde install` builds the pinned
-  release (`data/downloads.tsv`, checked against its SHA-256) into `/opt/NsCDE`, after installing
-  FVWM3, ksh93 and its tools (`data/packages.tsv`, group `nscde`; plus the X server, group `x11`).
-- **Your settings:** `~/.NsCDE`, made at the first login. It stays when NsCDE is taken out.
-- **What tuxcraft starts under it:** only the background services (audio, keyring, polkit,
-  udiskie, phone, battery: `tux-autostart nscde`). The wallpaper, overview, hot corner, shelf and
-  desktop icons stay out: NsCDE has its own.
-- **Start menu:** the fifth launcher on the front panel (in place of NsCDE's mail checker):
-  search apps (rofi), Programs (every installed app by category), terminal, files, browser,
-  Style Manager, lock, log out. Middle click on the button goes straight to the search.
-  **Super+D** opens the app search (rofi) directly, as in dwm and Hyprland.
-- **Subpanels:** the arrows above the front panel's buttons open your installed apps by category
-  (Internet, Games, Office and Files, Tools, Hardware, Settings, Graphics and Multimedia), filled
-  at the first login. `tux-nscde subpanels` fills them again after you install apps.
-- **Keys:** tuxcraft's dwm keys: Super+Enter terminal, Super+E Thunar, Super+B browser, Super+P
-  sound output, volume, media and brightness keys, Print screenshots, Super+L lock, Super+Q close,
-  Super+F fullscreen (over the front panel; Steam games always are), Super+Alt+arrows and
-  Super+F1–F11 for monitor brightness and contrast (DDC/CI), and the rest. NsCDE's own keys stay
-  where they would clash (Super+arrows, Super+Tab, Super+Escape, Super+F12).
-- **GUI apps, not terminal ones:** where dwm and Hyprland open a terminal app, NsCDE opens a GUI
-  app of the era (`Functions.fvwmlocal`): Orage for the calendar (the front panel's clock and date
-  buttons, Super+K), xclock (Super+Shift+C), galculator (Super+C), xfce4-taskmanager
-  (Super+Ctrl+M, Ctrl+Shift+Escape), Audacious with its Winamp 2.9 skin and your music folder
-  in its playlist (Super+M), pavucontrol-qt (Super+Ctrl+A), nm-connection-editor
-  (Super+Ctrl+N), Blueman (Super+Ctrl+B) and NsCDE's Style Manager (Super+I). The Start menu
-  has the calendar, clock, calculator, task manager and music player too. These apps are listed
-  in NsCDE's launchers only, not in dwm's or Hyprland's (`data/session-apps.tsv`,
-  `tux-session-apps`).
-- **Title buttons:** minimize, maximize and close (X) on the right, the window menu on the left
-  (`Mousebindings.fvwmlocal`). Right click on the X ends a window that does not answer.
-- **Minimized windows:** NsCDE's Icon Box (bottom left) lists them; click one to bring it back.
-  Every open window: middle click on the desktop, Ctrl+Escape or Super+O.
-- **Qt apps:** in the CDE look too: colours and fonts from the GTK theme, Qt's bevelled Windows
-  style (`QT_QPA_PLATFORMTHEME=gtk3`, `QT_STYLE_OVERRIDE=Windows`, this session only).
-- **rofi:** every rofi menu (the Start menu's search, Super+O, audio output, emoji, power, …) in
-  NsCDE's colours (`~/.NsCDE/NsCDE.rasi`) with Nimbus fonts and SE98 icons, through a `rofi`
-  that adds the theme, in this session's PATH only. The Start menu's Programs uses SE98 too.
-- **Terminal and files:** `tux-term` (kitty) in place of xterm, and Thunar for the front panel's
-  Home button and the Start menu (NsCDE sets no file manager); one you pick in
-  `~/.NsCDE/NsCDE.conf` wins.
-- **Look:** GTK apps (Thunar, …) get NsCDE's CDE/Motif GTK theme in the colours of its palette,
-  and the [Win98SE (SE98)](https://github.com/nestoris/Win98SE) icons (pinned download), with Papirus
-  filling the gaps (`SE98-tuxcraft`). An app SE98 has no icon for gets a pixel copy of its own in
-  the same style at login (`~/.local/share/icons/SE98-tuxcraft`); the subpanels use them too. Only in this session:
-  dwm and Hyprland keep adw-gtk3-dark and Papirus-Dark. After a palette change in NsCDE's Color
-  Style Manager the GTK theme follows at the next login.
-- **Fonts and pointer:** CDE's own fonts, Helvetica and Courier (their free URW copies, Nimbus Sans
-  and Nimbus Mono PS), for menus, window titles and GTK apps, and Chicago95's Windows 95 pointer
-  with its turning hourglass ([Chicago95](https://github.com/grassmunk/Chicago95), pinned download).
-  Only in this session.
-- **Windows:** apps that ask for no frame (Claude, Chromium-based browsers) get NsCDE's title bar
-  anyway, and windows move and resize whole as you drag them, not as an outline.
-- These additions are files in `~/.NsCDE` (`Menus.fvwmlocal`, `Keybindings.fvwmlocal`,
-  `Style.fvwmlocal`, `Font-*dpi.fvwmlocal`, `FrontPanel.actions`, `Init.fvwmlocal`, from `data/nscde`), copied at login
-  only when missing: edit them freely, or delete one to get tuxcraft's back.
-- `tux-nscde uninstall` takes it out again (not from inside it): `/opt/NsCDE`, the login entry
-  and the packages only it uses. The X server stays while dwm is installed, and taking dwm out
-  leaves it while NsCDE is.
-
 ## Hyprland
 
 **dwm and Hyprland** (the default) or **Wayland + Hyprland** in the installer's Desktop question,
@@ -572,12 +502,11 @@ Hyprland 0.55 or newer, configured in Lua.
 
 Apps that only make sense in one session do not show up in the other's launcher: X11 tools
 (picom, arandr, st, xterm, feh…) only in dwm, Hyprland's own helpers and Wayland tools
-(hyprpicker, the share picker, nwg-displays…) only in Hyprland, and NsCDE's GUI apps (Orage,
-galculator, xfce4-taskmanager, pavucontrol-qt, Blueman) only in NsCDE. At every login
+(hyprpicker, the share picker, nwg-displays…) only in Hyprland. At every login
 `tux-session-apps` writes a copy of each listed launcher into `~/.local/share/applications`
 with `OnlyShowIn=`, which rofi, fuzzel and j4-dmenu-desktop follow. The list:
 `data/session-apps.tsv`; your own additions (they win) in `~/.config/tuxcraft/session-apps.tsv`,
-one `name.desktop<TAB>dwm`, `<TAB>hyprland` or `<TAB>nscde` per line. Only launchers are hidden:
+one `name.desktop<TAB>dwm` or `name.desktop<TAB>hyprland` per line. Only launchers are hidden:
 every app still runs from a terminal or a key. `tux-session-apps list` shows what goes where.
 
 ## Admin rights without the password (`tux-uac`)
@@ -647,7 +576,6 @@ is about as safe as sudo without a password.
 | `tux-dwm install` / `build` / `uninstall` | add the dwm session, rebuild it after editing its config, or take it out ([dwm](#dwm)) |
 | `tux-hypr install` / `uninstall` / `status` | add the Hyprland session or take it out ([Adding or removing a desktop](#adding-or-removing-a-desktop)) |
 | `tux-hypr dispatch\|windows\|layout\|floatall\|pin\|quit\|reload` | the Hyprland session's helper ([Hyprland](#hyprland)) |
-| `tux-nscde install` / `uninstall` / `status` / `subpanels` | add the retro NsCDE session (CDE on FVWM3) or take it out ([NsCDE](#nscde-the-retro-unix-desktop)) |
 | `tux-uac on\|off\|status` | Allow / Deny instead of the password for admin rights ([tux-uac](#admin-rights-without-the-password-tux-uac)) |
 | `tux-session-apps apply\|list` | which launchers show in which session ([Each session lists its own apps](#each-session-lists-its-own-apps)) |
 | `tux-gitsetup` | sign in to GitHub once (browser + one-time code, also in Settings → Privacy & security): every repo then clones, pulls and pushes without a password; also sets your commit name and email (offers GitHub's private no-reply address). `status`, `logout` |
